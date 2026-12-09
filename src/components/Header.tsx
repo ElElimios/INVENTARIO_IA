@@ -1,0 +1,135 @@
+"use client";
+
+import {
+  ArrowUpRight,
+  Cpu,
+  Plus,
+  RefreshCw,
+  UserCheck,
+  Wifi,
+  WifiOff,
+} from "lucide-react";
+import type { ConnectionState } from "@/types/inventory";
+
+interface HeaderProps {
+  connectionState: ConnectionState;
+  actorName: string;
+  onActorNameChange: (name: string) => void;
+  onOpenNewComponent: () => void;
+  onOpenNewLoan: () => void;
+  onRefresh: () => void;
+  isRefreshing: boolean;
+}
+
+export function Header({
+  connectionState,
+  actorName,
+  onActorNameChange,
+  onOpenNewComponent,
+  onOpenNewLoan,
+  onRefresh,
+  isRefreshing,
+}: HeaderProps) {
+  const statusBadge = {
+    realtime: {
+      label: "Tiempo real activo",
+      classes: "border-emerald-200 bg-emerald-50 text-emerald-700",
+      dot: "bg-emerald-500 animate-pulse",
+      icon: Wifi,
+    },
+    connecting: {
+      label: "Conectando en vivo...",
+      classes: "border-amber-200 bg-amber-50 text-amber-700",
+      dot: "bg-amber-500 animate-pulse",
+      icon: Wifi,
+    },
+    demo: {
+      label: "Modo Demo Local",
+      classes: "border-indigo-200 bg-indigo-50 text-indigo-700",
+      dot: "bg-indigo-500",
+      icon: Wifi,
+    },
+    error: {
+      label: "Sin conexión Realtime",
+      classes: "border-rose-200 bg-rose-50 text-rose-700",
+      dot: "bg-rose-500",
+      icon: WifiOff,
+    },
+  }[connectionState];
+
+  const StatusIcon = statusBadge.icon;
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
+            <Cpu className="h-5 w-5 text-emerald-400" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-lg font-bold tracking-tight text-slate-900">
+                LabStock Electrónica
+              </h1>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusBadge.classes}`}
+              >
+                <span className={`h-2 w-2 rounded-full ${statusBadge.dot}`} />
+                <StatusIcon className="h-3.5 w-3.5" />
+                {statusBadge.label}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500">
+              Inventario compartido y control de préstamos en tiempo real del departamento
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
+            <UserCheck className="h-3.5 w-3.5 text-slate-400" />
+            <span className="hidden sm:inline font-medium">Responsable:</span>
+            <input
+              type="text"
+              value={actorName}
+              onChange={(e) => onActorNameChange(e.target.value)}
+              placeholder="Tu nombre"
+              maxLength={40}
+              className="w-28 bg-transparent font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none sm:w-32"
+              aria-label="Nombre del responsable actual"
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isRefreshing}
+            title="Sincronizar manualmente"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+            <span className="hidden md:inline">Actualizar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenNewComponent}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 shadow-xs transition hover:bg-slate-50"
+          >
+            <Plus className="h-4 w-4 text-slate-600" />
+            Nuevo componente
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenNewLoan}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+          >
+            <ArrowUpRight className="h-4 w-4" />
+            Registrar préstamo
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

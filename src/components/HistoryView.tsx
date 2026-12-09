@@ -1,0 +1,315 @@
+"use client";
+
+import {
+  Activity,
+  CheckCircle2,
+  Clock,
+  Download,
+  History,
+  RotateCcw,
+  Search,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { downloadLoansCsv, formatDateTime } from "@/lib/formatters";
+import type { InventoryMovement, LoanRecord } from "@/types/inventory";
+
+interface HistoryViewProps {
+  loans: LoanRecord[];
+  movements: InventoryMovement[];
+  onRequestReturn: (loan: LoanRecord) => void;
+}
+
+const MOVEMENT_LABELS: Record<
+  InventoryMovement["movement_type"],
+  { label: string; badge: string }
+> = {
+  create: { label: "Alta", badge: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  update: { label: "Edición", badge: "bg-slate-100 text-slate-700 border-slate-200" },
+  adjust: { label: "Ajuste", badge: "bg-amber-50 text-amber-700 border-amber-200" },
+  loan_out: { label: "Préstamo", badge: "bg-indigo-50 text-indigo-700 border-indigo-200" },
+  loan_return: { label: "Devolución", badge: "bg-teal-50 text-teal-700 border-teal-200" },
+  delete: { label: "Baja", badge: "bg-rose-50 text-rose-700 border-rose-200" },
+};
+
+export function HistoryView({
+  loans,
+  movements,
+  onRequestReturn,
+}: HistoryViewProps) {
+  const [subTab, setSubTab] = useState<"loans" | "movements">("loans");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "returned">("all");
+  const [search, setSearch] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+
+  const filteredLoans = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return loans.filter((loan) => {
+      if (statusFilter !== "all" && loan.status !== statusFilter) return false;
+      if (dateFilter) {
+        const loanDate = new Date(loan.departure_time).toISOString().slice(0, 10);
+        if (loanDate !== dateFilter) return false;
+      }
+      if (!query) return true;
+      return (
+        loan.student_name.toLowerCase().includes(query) ||
+        loan.student_group.toLowerCase().includes(query) ||
+        loan.classroom.toLowerCase().includes(query) ||
+        loan.component_name.toLowerCase().includes(query) ||
+        loan.notes.toLowerCase().includes(query)
+      );
+    });
+  }, [loans, statusFilter, search, dateFilter]);
+
+  const filteredMovements = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return movements.filter((mov) => {
+      if (dateFilter) {
+        const movDate = new Date(mov.created_at).toISOString().slice(0, 10);
+        if (movDate !== dateFilter) return false;
+      }
+      if (!query) return true;
+      return (
+        mov.component_name.toLowerCase().includes(query) ||
+        mov.description.toLowerCase().includes(query) ||
+        mov.actor_name.toLowerCase().includes(query)
+      );
+    });
+  }, [movements, search, dateFilter]);
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
+      {/* Cabecera y selector de vista */}
+      <div className="flex flex-col gap-3 border-b border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSubTab("loans")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              subTab === "loans"
+                ? "bg-slate-900 text-white"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            Historial de préstamos ({loans.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab("movements")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              subTab === "movements"
+                ? "bg-slate-900 text-white"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+            }`}
+          >
+            <Activity className="h-3.5 w-3.5" />
+            Bitácora de movimientos ({movements.length})
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={
+                subTab === "loans"
+                  ? "Buscar alumno, grupo, aula o componente..."
+                  : "Buscar componente, detalle o responsable..."
+              }
+              className="w-60 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <input
+            type="date"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+            aria-label="Filtrar por fecha"
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none"
+          />
+
+          {subTab === "loans" ? (
+            <>
+              <select
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value as "all" | "active" | "returned")
+                }
+                aria-label="Filtrar por estado"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="all">Estado: Todos</option>
+                <option value="active">Solo activos</option>
+                <option value="returned">Solo devueltos</option>
+              </select>
+
+              <button
+                type="button"
+                disabled={filteredLoans.length === 0}
+                onClick={() => downloadLoansCsv(filteredLoans)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Exportar CSV
+              </button>
+            </>
+          ) : null}
+        </div>
+      </div>
+
+      {subTab === "loans" ? (
+        filteredLoans.length === 0 ? (
+          <div className="px-4 py-12 text-center text-xs text-slate-500">
+            No hay registros de préstamos que coincidan con los filtros actuales.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="px-4 py-3">Estado</th>
+                  <th className="px-4 py-3">Componente</th>
+                  <th className="px-4 py-3 text-center">Cant.</th>
+                  <th className="px-4 py-3">Alumno / Grupo</th>
+                  <th className="px-4 py-3">Salón / Aula</th>
+                  <th className="px-4 py-3">Salida</th>
+                  <th className="px-4 py-3">Regreso</th>
+                  <th className="px-4 py-3 text-right">Acción</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {filteredLoans.map((loan) => (
+                  <tr key={loan.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 align-top">
+                      {loan.status === "active" ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700">
+                          <Clock className="h-3 w-3" />
+                          Activo
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Devuelto
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      <div className="font-semibold text-slate-900">
+                        {loan.component_name}
+                      </div>
+                      {loan.notes ? (
+                        <div className="mt-0.5 text-[11px] text-slate-500 italic">
+                          {loan.notes}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3 align-top text-center font-mono font-bold text-slate-800">
+                      {loan.quantity}
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      <div className="font-semibold text-slate-900">
+                        {loan.student_name}
+                      </div>
+                      <div className="text-slate-500">{loan.student_group}</div>
+                    </td>
+                    <td className="px-4 py-3 align-top font-medium text-slate-700">
+                      {loan.classroom}
+                    </td>
+                    <td className="px-4 py-3 align-top font-mono text-slate-600">
+                      {formatDateTime(loan.departure_time)}
+                    </td>
+                    <td className="px-4 py-3 align-top font-mono text-slate-600">
+                      {loan.status === "returned" ? (
+                        <span className="text-emerald-700 font-medium">
+                          {formatDateTime(loan.returned_at)}
+                        </span>
+                      ) : loan.expected_return_time ? (
+                        <span className="text-slate-400">
+                          Est: {formatDateTime(loan.expected_return_time)}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="px-4 py-3 align-top text-right">
+                      {loan.status === "active" ? (
+                        <button
+                          type="button"
+                          onClick={() => onRequestReturn(loan)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Devolver
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Cerrado</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : filteredMovements.length === 0 ? (
+        <div className="px-4 py-12 text-center text-xs text-slate-500">
+          No hay movimientos registrados para los filtros aplicados.
+        </div>
+      ) : (
+        <div className="divide-y divide-slate-100">
+          {filteredMovements.map((mov) => {
+            const meta = MOVEMENT_LABELS[mov.movement_type];
+            return (
+              <div
+                key={mov.id}
+                className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between hover:bg-slate-50/70"
+              >
+                <div className="flex items-start gap-3">
+                  <span
+                    className={`mt-0.5 inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.badge}`}
+                  >
+                    {meta.label}
+                  </span>
+                  <div>
+                    <div className="font-semibold text-slate-900">
+                      {mov.component_name}
+                    </div>
+                    <p className="mt-0.5 text-slate-600">{mov.description}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      Registrado por: {mov.actor_name}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 sm:text-right">
+                  {mov.quantity_delta !== 0 ? (
+                    <span
+                      className={`font-mono text-sm font-bold ${
+                        mov.quantity_delta > 0 ? "text-emerald-600" : "text-rose-600"
+                      }`}
+                    >
+                      {mov.quantity_delta > 0
+                        ? `+${mov.quantity_delta}`
+                        : mov.quantity_delta}
+                    </span>
+                  ) : null}
+                  {mov.quantity_after !== null ? (
+                    <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600">
+                      Stock: {mov.quantity_after}
+                    </span>
+                  ) : null}
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {formatDateTime(mov.created_at)}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
