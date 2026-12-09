@@ -13,12 +13,17 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { getStockStatus } from "@/lib/formatters";
-import type { ComponentItem, LoanRecord } from "@/types/inventory";
+import type {
+  ComponentItem,
+  LoanRecord,
+  StorageLocation,
+} from "@/types/inventory";
 
 export type AvailabilityFilter = "all" | "available" | "alerts" | "low" | "out";
 
 interface InventoryTableProps {
   components: ComponentItem[];
+  locations: StorageLocation[];
   loans: LoanRecord[];
   searchQuery: string;
   onSearchChange: (value: string) => void;
@@ -34,6 +39,7 @@ interface InventoryTableProps {
 
 export function InventoryTable({
   components,
+  locations: savedLocations,
   loans,
   searchQuery,
   onSearchChange,
@@ -50,9 +56,15 @@ export function InventoryTable({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const locations = useMemo(() => {
-    const set = new Set(components.map((c) => c.location).filter(Boolean));
+    const set = new Set<string>();
+    for (const loc of savedLocations) {
+      if (loc.name) set.add(loc.name);
+    }
+    for (const comp of components) {
+      if (comp.location) set.add(comp.location);
+    }
     return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
-  }, [components]);
+  }, [savedLocations, components]);
 
   const activeLoanCountByComponent = useMemo(() => {
     const map = new Map<string, number>();

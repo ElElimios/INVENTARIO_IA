@@ -1,13 +1,17 @@
 "use client";
 
-import { X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ComponentItem, ComponentPayload } from "@/types/inventory";
+import type {
+  ComponentItem,
+  ComponentPayload,
+  StorageLocation,
+} from "@/types/inventory";
 
 interface ComponentModalProps {
   isOpen: boolean;
   editingComponent: ComponentItem | null;
-  existingLocations: string[];
+  locations: StorageLocation[];
   onClose: () => void;
   onSave: (payload: ComponentPayload, editingId?: string) => Promise<void>;
 }
@@ -15,7 +19,7 @@ interface ComponentModalProps {
 export function ComponentModal({
   isOpen,
   editingComponent,
-  existingLocations,
+  locations,
   onClose,
   onSave,
 }: ComponentModalProps) {
@@ -23,6 +27,7 @@ export function ComponentModal({
   const [quantity, setQuantity] = useState("1");
   const [lowStockThreshold, setLowStockThreshold] = useState("5");
   const [location, setLocation] = useState("");
+  const [creatingNewLocation, setCreatingNewLocation] = useState(false);
   const [details, setDetails] = useState("");
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -37,15 +42,18 @@ export function ComponentModal({
       setQuantity(String(editingComponent.quantity));
       setLowStockThreshold(String(editingComponent.low_stock_threshold));
       setLocation(editingComponent.location);
+      const exists = locations.some((l) => l.name === editingComponent.location);
+      setCreatingNewLocation(!exists && locations.length === 0);
       setDetails(editingComponent.details);
     } else {
       setName("");
       setQuantity("1");
       setLowStockThreshold("5");
-      setLocation("");
+      setLocation(locations[0]?.name ?? "");
+      setCreatingNewLocation(locations.length === 0);
       setDetails("");
     }
-  }, [isOpen, editingComponent]);
+  }, [isOpen, editingComponent, locations]);
 
   if (!isOpen) return null;
 
@@ -194,23 +202,62 @@ export function ComponentModal({
           ) : null}
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Ubicación física (estante, cajón, gabinete) *
-            </label>
-            <input
-              type="text"
-              required
-              list="labstock-locations-list"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="Ej. Gabinete A - Cajón 2"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-            />
-            <datalist id="labstock-locations-list">
-              {existingLocations.map((loc) => (
-                <option key={loc} value={loc} />
-              ))}
-            </datalist>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="block text-xs font-semibold text-slate-700">
+                Gabinete / ubicación física *
+              </label>
+              {locations.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatingNewLocation((prev) => {
+                      const next = !prev;
+                      if (next) {
+                        setLocation("");
+                      } else {
+                        setLocation(locations[0]?.name ?? "");
+                      }
+                      return next;
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline"
+                >
+                  <Plus className="h-3 w-3" />
+                  {creatingNewLocation
+                    ? "Elegir ubicación guardada"
+                    : "Nuevo gabinete / lugar"}
+                </button>
+              ) : null}
+            </div>
+
+            {creatingNewLocation || locations.length === 0 ? (
+              <input
+                type="text"
+                required
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="Ej. Gabinete A - Cajón 2 (se guardará para todos)"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              />
+            ) : (
+              <select
+                required
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              >
+                <option value="">Selecciona un gabinete / ubicación...</option>
+                {locations.map((loc) => (
+                  <option key={loc.id} value={loc.name}>
+                    {loc.name}
+                    {loc.description ? ` — ${loc.description}` : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+            <p className="mt-1 text-[11px] text-slate-400">
+              Todas las ubicaciones nuevas se guardan automáticamente para todo el departamento.
+            </p>
           </div>
 
           <div>

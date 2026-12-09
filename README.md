@@ -9,18 +9,16 @@ Lista para subirse a **GitHub** y desplegarse en **Vercel** con **Supabase (Post
 ## Características principales
 
 ### 1. Inventario en tiempo real
-- **Sincronización automática:** Cada alta, edición, ajuste de stock, préstamo o devolución se refleja al instante en las pantallas de todos los usuarios conectados mediante **Supabase Realtime** (sin recargar la página).
-- **Ficha completa por componente:** Nombre, cantidad disponible, umbral personalizable de stock bajo, detalles técnicos (especificaciones, valor, modelo, notas) y ubicación física (estante, cajón, gabinete).
+- **Sincronización automática:** Cada alta, edición, ajuste de stock, gabinete/ubicación, préstamo o devolución se refleja al instante en las pantallas de todos los usuarios conectados mediante **Supabase Realtime** (sin recargar la página).
+- **Gabinetes y ubicaciones compartidas:** Los gabinetes, estantes y cajones se guardan en la base de datos (`storage_locations`) para todo el equipo y pueden administrarse o renombrarse en vivo.
+- **Ficha completa por componente:** Nombre, cantidad disponible, umbral personalizable de stock bajo, detalles técnicos (especificaciones, valor, modelo, notas) y ubicación física.
 - **Búsqueda y filtros:** Filtrado instantáneo por nombre/detalles, disponibilidad (`Disponible`, `Stock bajo`, `Agotado`) y ubicación física.
 - **Indicadores visuales:** Alertas claras en color ámbar para stock bajo y rojo para agotado, más botones rápidos `-1 / +1`.
 
-### 2. Préstamos y devoluciones sin errores operativos
-- **Registro de salida completo:** Componente, cantidad, alumno, grupo, salón/aula, hora de salida (auto-rellenada y editable), hora estimada de regreso y notas.
-- **Validación atómica de stock:**
-  - En el navegador: si el stock cambia en tiempo real mientras alguien llena el formulario, aparece una alerta inmediata con la nueva cantidad disponible.
-  - En la base de datos: la función RPC `create_loan` bloquea la fila del componente (`FOR UPDATE`) e impide prestar más unidades de las existentes.
-- **Confirmación segura de devolución:** La función RPC `return_loan` valida atómicamente `status = 'active'` antes de sumar el material al inventario, evitando devoluciones duplicadas por clics simultáneos.
-- **Historial consultable y bitácora:** Registro permanente de préstamos activos/devueltos con búsqueda, filtro por fecha, exportación a **CSV** y bitácora de movimientos con responsable.
+### 2. Préstamos múltiples y devoluciones sin errores operativos
+- **Préstamos con múltiples componentes:** Un alumno puede llevar varios componentes distintos en un solo pedido (`create_multi_loan`), descontando todo en una única transacción atómica.
+- **Confirmación segura de devolución:** Se pueden devolver componentes de forma individual o devolver todo el pedido en un clic (`return_loan_ids`), validando atómicamente `status = 'active'` para evitar devoluciones duplicadas.
+- **Historial consultable y exportación completa:** Registro permanente de préstamos activos/devueltos con búsqueda, filtro por fecha, bitácora de movimientos, exportación a **CSV** y exportación completa de la base de datos a un único **Excel (`.xlsx`) con 3 hojas** (`Inventario`, `Prestamos` y `Componentes`).
 
 ### 3. Modo Demo Local automático
 Si aún no has configurado las variables de Supabase, la aplicación arranca automáticamente en **Modo Demo Local** (almacenamiento en `localStorage` y sincronización en vivo entre pestañas con `BroadcastChannel`) para que puedas probar todo el flujo de inmediato.

@@ -2,10 +2,15 @@ import {
   demoAdjustStock,
   demoCreateComponent,
   demoCreateLoan,
+  demoCreateMultiLoan,
   demoDeleteComponent,
+  demoDeleteLocation,
   demoFetchAll,
+  demoRenameLocation,
   demoReturnLoan,
+  demoReturnLoanIds,
   demoUpdateComponent,
+  demoUpsertLocation,
 } from "@/lib/demo-store";
 import { getSupabaseClient } from "@/lib/supabase";
 import type {
@@ -14,9 +19,12 @@ import type {
   InventoryMovement,
   LoanPayload,
   LoanRecord,
+  MultiLoanPayload,
+  StorageLocation,
 } from "@/types/inventory";
 
 export interface InventorySnapshot {
+  locations: StorageLocation[];
   components: ComponentItem[];
   loans: LoanRecord[];
   movements: InventoryMovement[];
@@ -37,29 +45,117 @@ export async function fetchInventorySnapshot(): Promise<InventorySnapshot> {
     return demoFetchAll();
   }
 
-  const [compRes, loansRes, movRes] = await Promise.all([
+  const [locRes, compRes, loansRes, movRes] = await Promise.all([
+    supabase.from("storage_locations").select("*").order("name", { ascending: true }),
     supabase.from("components").select("*").order("name", { ascending: true }),
     supabase
       .from("loans")
       .select("*")
       .order("departure_time", { ascending: false })
-      .limit(500),
+      .limit(1000),
     supabase
       .from("inventory_movements")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(300),
+      .limit(500),
   ]);
 
   if (compRes.error) throw normalizeError(compRes.error, "No se pudo cargar el inventario.");
   if (loansRes.error) throw normalizeError(loansRes.error, "No se pudo cargar el historial de préstamos.");
   if (movRes.error) throw normalizeError(movRes.error, "No se pudo cargar la bitácora de movimientos.");
 
+  const components = (compRes.data ?? []) as ComponentItem[];
+  let locations: StorageLocation[] = [];
+
+  if (!locRes.error) {
+    locations = (locRes.data ?? []) as StorageLocation[];
+  } else {
+    // Respaldo por si aún no se ejecuta la migración de storage_locations en Supabase
+    const uniqueNames = Array.from(
+      new Set(components.map((c) => c.location).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b, "es"));
+    locations = uniqueNames.map((name) => ({
+      id: `virtual-${name}`,
+      name,
+      description: "",
+      created_by: "Sistema",
+      created_at: new Date().toISOString(),
+    }));
+  }
+
   return {
-    components: (compRes.data ?? []) as ComponentItem[],
+    locations,
+    components,
     loans: (loansRes.data ?? []) as LoanRecord[],
     movements: (movRes.data ?? []) as InventoryMovement[],
   };
+}
+
+export async function upsertStorageLocation(
+  name: string,
+  description: string,
+  actorName: string
+): Promise<StorageLocation> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return demoUpsertLocation(name, description, actorName);
+  }
+
+  const { data, error } = await supabase.rpc("upsert_storage_location", {
+    p_name: name,
+    p_description: description,
+    p_actor_name: actorName,
+  });
+
+  if (error) throw normalizeError(error, "No se pudo guardar el gabinete o ubicación.");
+  return data as StorageLocation;
+}
+
+export async function renameStorageLocation(
+  id: string,
+  newName: string,
+  newDescription: string
+): Promise<StorageLocation> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return demoRenameLocation(id, newName, newDescription);
+  }
+
+  const { data, error } = await supabase.rpc("rename_storage_location", {
+    p_id: id,
+    p_new_name: newName,
+    p_new_description: newDescription,
+  });
+
+  if (error) throw normalizeError(error, "No se pudo actualizar la ubicación.");
+  return data as StorageLocation;
+}
+
+export async function deleteStorageLocation(location: StorageLocation): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    demoDeleteLocation(location.id);
+    return;
+  }
+
+  const { count, error: countErr } = await supabase
+    .from("components")
+    .select("id", { count: "exact", head: true })
+    .eq("location", location.name);
+
+  if (countErr) throw normalizeError(countErr, "Error al verificar componentes en la ubicación.");
+  if ((count ?? 0) > 0) {
+    throw new Error(
+      `No puedes eliminar "${location.name}" porque hay ${count} componente(s) asignados a ella.`
+    );
+  }
+
+  const { error } = await supabase
+    .from("storage_locations")
+    .delete()
+    .eq("id", location.id);
+
+  if (error) throw normalizeError(error, "No se pudo eliminar la ubicación.");
 }
 
 export async function createComponent(
@@ -131,6 +227,30 @@ export async function adjustComponentStock(
   return data as ComponentItem;
 }
 
+export async function createMultiLoan(
+  payload: MultiLoanPayload,
+  actorName: string
+): Promise<LoanRecord[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return demoCreateMultiLoan(payload, actorName);
+  }
+
+  const { data, error } = await supabase.rpc("create_multi_loan", {
+    p_items: payload.items,
+    p_student_name: payload.student_name,
+    p_student_group: payload.student_group,
+    p_classroom: payload.classroom,
+    p_departure_time: payload.departure_time,
+    p_expected_return_time: payload.expected_return_time,
+    p_notes: payload.notes,
+    p_actor_name: actorName,
+  });
+
+  if (error) throw normalizeError(error, "No se pudo registrar el préstamo.");
+  return (Array.isArray(data) ? data : [data]) as LoanRecord[];
+}
+
 export async function createLoan(
   payload: LoanPayload,
   actorName: string
@@ -174,6 +294,26 @@ export async function returnLoan(
 
   if (error) throw normalizeError(error, "No se pudo confirmar la devolución.");
   return data as LoanRecord;
+}
+
+export async function returnLoanIds(
+  loanIds: string[],
+  returnedAt: string,
+  actorName: string
+): Promise<LoanRecord[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return demoReturnLoanIds(loanIds, returnedAt, actorName);
+  }
+
+  const { data, error } = await supabase.rpc("return_loan_ids", {
+    p_loan_ids: loanIds,
+    p_returned_at: returnedAt,
+    p_actor_name: actorName,
+  });
+
+  if (error) throw normalizeError(error, "No se pudo confirmar la devolución.");
+  return (Array.isArray(data) ? data : [data]) as LoanRecord[];
 }
 
 export async function deleteComponent(

@@ -10,13 +10,13 @@ import {
 import type { LoanRecord } from "@/types/inventory";
 
 interface ReturnConfirmModalProps {
-  loan: LoanRecord | null;
+  loans: LoanRecord[] | null;
   onClose: () => void;
-  onConfirmReturn: (loanId: string, returnedAtIso: string) => Promise<void>;
+  onConfirmReturn: (loanIds: string[], returnedAtIso: string) => Promise<void>;
 }
 
 export function ReturnConfirmModal({
-  loan,
+  loans,
   onClose,
   onConfirmReturn,
 }: ReturnConfirmModalProps) {
@@ -25,13 +25,16 @@ export function ReturnConfirmModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!loan) return;
+    if (!loans || loans.length === 0) return;
     setError(null);
     setSubmitting(false);
     setReturnedAtLocal(toLocalDateTimeInputValue(new Date()));
-  }, [loan]);
+  }, [loans]);
 
-  if (!loan) return null;
+  if (!loans || loans.length === 0) return null;
+
+  const lead = loans[0];
+  const totalUnits = loans.reduce((sum, l) => sum + l.quantity, 0);
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,7 +42,10 @@ export function ReturnConfirmModal({
     setError(null);
     setSubmitting(true);
     try {
-      await onConfirmReturn(loan.id, fromLocalDateTimeInputValue(returnedAtLocal));
+      await onConfirmReturn(
+        loans.map((l) => l.id),
+        fromLocalDateTimeInputValue(returnedAtLocal)
+      );
       onClose();
     } catch (err) {
       setError(
@@ -62,7 +68,9 @@ export function ReturnConfirmModal({
               <RotateCcw className="h-4 w-4" />
             </div>
             <h2 className="text-base font-bold text-slate-900">
-              Confirmar devolución
+              {loans.length > 1
+                ? `Confirmar devolución (${loans.length} componentes)`
+                : "Confirmar devolución"}
             </h2>
           </div>
           <button
@@ -81,30 +89,42 @@ export function ReturnConfirmModal({
             </div>
           ) : null}
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-900 text-sm">
-                {loan.component_name}
-              </span>
-              <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-mono font-bold text-emerald-800">
-                +{loan.quantity} uds.
-              </span>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs space-y-2">
+            <div className="space-y-1.5">
+              {loans.map((loan) => (
+                <div
+                  key={loan.id}
+                  className="flex items-start justify-between gap-2 border-b border-slate-200/70 pb-1.5 last:border-b-0 last:pb-0"
+                >
+                  <div>
+                    <span className="font-bold text-slate-900">
+                      {loan.component_name}
+                    </span>
+                    {loan.component_location ? (
+                      <p className="flex items-center gap-1 text-[11px] text-indigo-700">
+                        <MapPin className="h-3 w-3" />
+                        Guardar en: {loan.component_location}
+                      </p>
+                    ) : null}
+                  </div>
+                  <span className="shrink-0 rounded-md bg-emerald-100 px-2 py-0.5 font-mono font-bold text-emerald-800">
+                    +{loan.quantity} uds.
+                  </span>
+                </div>
+              ))}
             </div>
-            <p className="text-slate-600">
-              Alumno: <strong>{loan.student_name}</strong> ({loan.student_group})
-            </p>
-            <p className="text-slate-600">
-              Salón / Aula: <strong>{loan.classroom}</strong>
-            </p>
-            <p className="text-slate-500">
-              Salida registrada: {formatDateTime(loan.departure_time)}
-            </p>
-            {loan.component_location ? (
-              <p className="flex items-center gap-1 pt-1 font-medium text-indigo-700">
-                <MapPin className="h-3.5 w-3.5" />
-                Ubicar de regreso en: {loan.component_location}
+
+            <div className="pt-1 space-y-0.5 border-t border-slate-200">
+              <p className="text-slate-600">
+                Alumno: <strong>{lead.student_name}</strong> ({lead.student_group})
               </p>
-            ) : null}
+              <p className="text-slate-600">
+                Salón / Aula: <strong>{lead.classroom}</strong>
+              </p>
+              <p className="text-slate-500">
+                Salida registrada: {formatDateTime(lead.departure_time)}
+              </p>
+            </div>
           </div>
 
           <div>
@@ -121,8 +141,8 @@ export function ReturnConfirmModal({
           </div>
 
           <p className="text-[11px] text-slate-500 leading-relaxed">
-            Al confirmar, el préstamo pasará a estado <strong>Devuelto</strong> y se
-            sumarán <strong>{loan.quantity}</strong> unidades al inventario disponible
+            Al confirmar, el registro pasará a estado <strong>Devuelto</strong> y se
+            sumarán <strong>{totalUnits}</strong> unidades al inventario disponible
             de forma atómica.
           </p>
 

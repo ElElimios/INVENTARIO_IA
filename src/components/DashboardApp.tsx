@@ -1,11 +1,13 @@
 "use client";
 
 import {
+  AlertTriangle,
   ClipboardList,
   Cpu,
   Database,
   History,
   Loader2,
+  RefreshCw,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -18,10 +20,12 @@ import {
   InventoryTable,
 } from "@/components/InventoryTable";
 import { LoanModal } from "@/components/LoanModal";
+import { LocationsModal } from "@/components/LocationsModal";
 import { ReturnConfirmModal } from "@/components/ReturnConfirmModal";
 import { StatsOverview } from "@/components/StatsOverview";
 import { ToastContainer } from "@/components/ToastContainer";
 import { useRealtimeInventory } from "@/hooks/useRealtimeInventory";
+import { exportDatabaseToExcel } from "@/lib/excel-export";
 import { SUPABASE_CONFIGURED } from "@/lib/supabase";
 import type {
   ComponentItem,
@@ -43,6 +47,7 @@ export function DashboardApp() {
   const [showDemoBanner, setShowDemoBanner] = useState(true);
 
   // Modales
+  const [locationsModalOpen, setLocationsModalOpen] = useState(false);
   const [componentModalOpen, setComponentModalOpen] = useState(false);
   const [editingComponent, setEditingComponent] =
     useState<ComponentItem | null>(null);
@@ -50,7 +55,7 @@ export function DashboardApp() {
   const [preselectedComponentId, setPreselectedComponentId] = useState<
     string | null
   >(null);
-  const [loanToReturn, setLoanToReturn] = useState<LoanRecord | null>(null);
+  const [loansToReturn, setLoansToReturn] = useState<LoanRecord[] | null>(null);
 
   useEffect(() => {
     const saved = window.localStorage.getItem(ACTOR_STORAGE_KEY);
@@ -63,31 +68,33 @@ export function DashboardApp() {
   };
 
   const {
+    locations,
     components,
     loans,
     movements,
     loading,
     connectionState,
+    connectionError,
+    restHealthy,
     toasts,
     dismissToast,
     refresh,
+    reconnectRealtime,
+    handleUpsertLocation,
+    handleRenameLocation,
+    handleDeleteLocation,
     handleCreateComponent,
     handleUpdateComponent,
     handleAdjustStock,
     handleDeleteComponent,
-    handleCreateLoan,
-    handleReturnLoan,
+    handleCreateMultiLoan,
+    handleReturnLoans,
   } = useRealtimeInventory(actorName);
 
   const activeLoansCount = useMemo(
     () => loans.filter((l) => l.status === "active").length,
     [loans]
   );
-
-  const existingLocations = useMemo(() => {
-    const set = new Set(components.map((c) => c.location).filter(Boolean));
-    return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
-  }, [components]);
 
   const handleSaveComponent = async (
     payload: ComponentPayload,
@@ -115,12 +122,18 @@ export function DashboardApp() {
     setLoanModalOpen(true);
   };
 
+  const handleExportExcel = () => {
+    exportDatabaseToExcel({ components, loans, movements });
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <Header
         connectionState={connectionState}
         actorName={actorName}
         onActorNameChange={handleActorNameChange}
+        onOpenLocations={() => setLocationsModalOpen(true)}
+        onExportExcel={handleExportExcel}
         onOpenNewComponent={handleOpenNewComponent}
         onOpenNewLoan={() => handleOpenLoan()}
         onRefresh={() => void refresh()}
@@ -155,6 +168,42 @@ export function DashboardApp() {
           </div>
         ) : null}
 
+        {SUPABASE_CONFIGURED && connectionState === "error" ? (
+          <div className="flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50/90 px-4 py-3 text-xs text-rose-950 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <div>
+                <p className="font-semibold">
+                  No se pudo establecer la conexión WebSocket de Supabase Realtime
+                  {restHealthy ? " (modo respaldo automático cada 6s activo)" : ""}
+                </p>
+                {connectionError ? (
+                  <p className="mt-0.5 font-mono text-[11px] text-rose-800">
+                    {connectionError}
+                  </p>
+                ) : null}
+                <p className="mt-1 text-rose-800">
+                  Verifica en Supabase: 1) Haber ejecutado completo{" "}
+                  <code className="rounded bg-rose-100 px-1 py-0.5 font-mono">supabase/schema.sql</code>,
+                  2) Que <code className="rounded bg-rose-100 px-1 py-0.5 font-mono">storage_locations</code>,{" "}
+                  <code className="rounded bg-rose-100 px-1 py-0.5 font-mono">components</code>,{" "}
+                  <code className="rounded bg-rose-100 px-1 py-0.5 font-mono">loans</code> e{" "}
+                  <code className="rounded bg-rose-100 px-1 py-0.5 font-mono">inventory_movements</code> estén en{" "}
+                  <strong>Database → Publications → supabase_realtime</strong>, y 3) Que tu proyecto Supabase no esté pausado.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={reconnectRealtime}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-semibold text-rose-700 hover:bg-rose-100"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Reintentar Realtime
+            </button>
+          </div>
+        ) : null}
+
         <StatsOverview
           components={components}
           loans={loans}
@@ -176,7 +225,7 @@ export function DashboardApp() {
             className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
               activeTab === "inventory"
                 ? "bg-slate-900 text-white shadow-xs"
-                : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
             }`}
           >
             <Cpu className="h-4 w-4" />
@@ -189,7 +238,7 @@ export function DashboardApp() {
             className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
               activeTab === "active_loans"
                 ? "bg-slate-900 text-white shadow-xs"
-                : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
             }`}
           >
             <ClipboardList className="h-4 w-4" />
@@ -213,7 +262,7 @@ export function DashboardApp() {
             className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
               activeTab === "history"
                 ? "bg-slate-900 text-white shadow-xs"
-                : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
             }`}
           >
             <History className="h-4 w-4" />
@@ -231,6 +280,7 @@ export function DashboardApp() {
         ) : activeTab === "inventory" ? (
           <InventoryTable
             components={components}
+            locations={locations}
             loans={loans}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
@@ -252,22 +302,37 @@ export function DashboardApp() {
         ) : activeTab === "active_loans" ? (
           <ActiveLoansPanel
             loans={loans}
-            onRequestReturn={(loan) => setLoanToReturn(loan)}
+            onRequestReturn={(items) => setLoansToReturn(items)}
             onNewLoan={() => handleOpenLoan()}
           />
         ) : (
           <HistoryView
             loans={loans}
             movements={movements}
-            onRequestReturn={(loan) => setLoanToReturn(loan)}
+            onRequestReturn={(items) => setLoansToReturn(items)}
+            onExportExcel={handleExportExcel}
           />
         )}
       </main>
 
+      <LocationsModal
+        isOpen={locationsModalOpen}
+        locations={locations}
+        components={components}
+        onClose={() => setLocationsModalOpen(false)}
+        onAddLocation={async (name, desc) => {
+          await handleUpsertLocation(name, desc);
+        }}
+        onRenameLocation={async (id, newName, newDesc) => {
+          await handleRenameLocation(id, newName, newDesc);
+        }}
+        onDeleteLocation={handleDeleteLocation}
+      />
+
       <ComponentModal
         isOpen={componentModalOpen}
         editingComponent={editingComponent}
-        existingLocations={existingLocations}
+        locations={locations}
         onClose={() => setComponentModalOpen(false)}
         onSave={handleSaveComponent}
       />
@@ -278,15 +343,15 @@ export function DashboardApp() {
         preselectedComponentId={preselectedComponentId}
         onClose={() => setLoanModalOpen(false)}
         onSubmitLoan={async (payload) => {
-          await handleCreateLoan(payload);
+          await handleCreateMultiLoan(payload);
         }}
       />
 
       <ReturnConfirmModal
-        loan={loanToReturn}
-        onClose={() => setLoanToReturn(null)}
-        onConfirmReturn={async (loanId, returnedAtIso) => {
-          await handleReturnLoan(loanId, returnedAtIso);
+        loans={loansToReturn}
+        onClose={() => setLoansToReturn(null)}
+        onConfirmReturn={async (loanIds, returnedAtIso) => {
+          await handleReturnLoans(loanIds, returnedAtIso);
         }}
       />
 

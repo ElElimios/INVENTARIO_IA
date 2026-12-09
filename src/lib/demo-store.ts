@@ -4,9 +4,12 @@ import type {
   InventoryMovement,
   LoanPayload,
   LoanRecord,
+  MultiLoanPayload,
+  StorageLocation,
 } from "@/types/inventory";
 
 interface DemoDatabase {
+  locations: StorageLocation[];
   components: ComponentItem[];
   loans: LoanRecord[];
   movements: InventoryMovement[];
@@ -119,9 +122,20 @@ function createInitialSeed(): DemoDatabase {
     },
   ];
 
+  const uniqueLocNames = Array.from(new Set(components.map((c) => c.location)));
+  const locations: StorageLocation[] = uniqueLocNames.map((name) => ({
+    id: createId(),
+    name,
+    description: "",
+    created_by: "Sistema",
+    created_at: nowIso(-2400),
+  }));
+
+  const group1 = createId();
   const loans: LoanRecord[] = [
     {
       id: createId(),
+      loan_group_id: group1,
       component_id: c1,
       component_name: "Arduino Uno R3",
       component_location: "Gabinete A - Cajón 1",
@@ -138,6 +152,24 @@ function createInitialSeed(): DemoDatabase {
     },
     {
       id: createId(),
+      loan_group_id: group1,
+      component_id: c5,
+      component_name: "Protoboard 830 Puntos",
+      component_location: "Gabinete B - Repisa 1",
+      quantity: 2,
+      student_name: "Sofía Martínez Hernández",
+      student_group: "4°B Mecatrónica",
+      classroom: "Laboratorio 204",
+      departure_time: nowIso(-45),
+      expected_return_time: nowIso(75),
+      returned_at: null,
+      status: "active",
+      notes: "Práctica de semáforo con interrupciones",
+      created_at: nowIso(-45),
+    },
+    {
+      id: createId(),
+      loan_group_id: createId(),
       component_id: c6,
       component_name: "Sensor Ultrasónico HC-SR04",
       component_location: "Estante B - Caja 4",
@@ -154,6 +186,7 @@ function createInitialSeed(): DemoDatabase {
     },
     {
       id: createId(),
+      loan_group_id: createId(),
       component_id: c2,
       component_name: "ESP32 DevKit V1 (Wi-Fi + BLE)",
       component_location: "Gabinete A - Cajón 2",
@@ -178,7 +211,8 @@ function createInitialSeed(): DemoDatabase {
       movement_type: "loan_out",
       quantity_delta: -2,
       quantity_after: 3,
-      description: "Préstamo de 2 uds. a Diego Ramírez López (6°A Electrónica, Aula Aula C-12)",
+      description:
+        "Préstamo de 2 uds. a Diego Ramírez López (6°A Electrónica, Aula C-12)",
       actor_name: "Encargado de Laboratorio",
       created_at: nowIso(-30),
     },
@@ -189,7 +223,8 @@ function createInitialSeed(): DemoDatabase {
       movement_type: "loan_out",
       quantity_delta: -3,
       quantity_after: 15,
-      description: "Préstamo de 3 uds. a Sofía Martínez Hernández (4°B Mecatrónica, Aula Laboratorio 204)",
+      description:
+        "Préstamo de 3 uds. a Sofía Martínez Hernández (4°B Mecatrónica, Laboratorio 204)",
       actor_name: "Encargado de Laboratorio",
       created_at: nowIso(-45),
     },
@@ -206,7 +241,25 @@ function createInitialSeed(): DemoDatabase {
     },
   ];
 
-  return { components, loans, movements };
+  return { locations, components, loans, movements };
+}
+
+function normalizeDb(db: Partial<DemoDatabase>): DemoDatabase {
+  const components = db.components ?? [];
+  const loans = db.loans ?? [];
+  const movements = db.movements ?? [];
+  let locations = db.locations ?? [];
+  if (locations.length === 0 && components.length > 0) {
+    const names = Array.from(new Set(components.map((c) => c.location).filter(Boolean)));
+    locations = names.map((name) => ({
+      id: createId(),
+      name,
+      description: "",
+      created_by: "Sistema",
+      created_at: new Date().toISOString(),
+    }));
+  }
+  return { locations, components, loans, movements };
 }
 
 function readDb(): DemoDatabase {
@@ -220,7 +273,7 @@ function readDb(): DemoDatabase {
     return seed;
   }
   try {
-    return JSON.parse(raw) as DemoDatabase;
+    return normalizeDb(JSON.parse(raw) as Partial<DemoDatabase>);
   } catch {
     const seed = createInitialSeed();
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
@@ -235,6 +288,20 @@ function writeDb(db: DemoDatabase): void {
     const channel = new BroadcastChannel(CHANNEL_NAME);
     channel.postMessage({ type: "db_updated", ts: Date.now() });
     channel.close();
+  }
+}
+
+function ensureLocationInDb(db: DemoDatabase, name: string, actorName: string): void {
+  const clean = name.trim();
+  if (!clean) return;
+  if (!db.locations.some((loc) => loc.name.toLowerCase() === clean.toLowerCase())) {
+    db.locations.push({
+      id: createId(),
+      name: clean,
+      description: "",
+      created_by: actorName || "Equipo de oficina",
+      created_at: new Date().toISOString(),
+    });
   }
 }
 
@@ -261,6 +328,7 @@ export function subscribeDemoStore(onChange: () => void): () => void {
 export function demoFetchAll(): DemoDatabase {
   const db = readDb();
   return {
+    locations: [...db.locations].sort((a, b) => a.name.localeCompare(b.name, "es")),
     components: [...db.components].sort((a, b) => a.name.localeCompare(b.name, "es")),
     loans: [...db.loans].sort(
       (a, b) => new Date(b.departure_time).getTime() - new Date(a.departure_time).getTime()
@@ -271,6 +339,93 @@ export function demoFetchAll(): DemoDatabase {
   };
 }
 
+export function demoUpsertLocation(
+  name: string,
+  description: string,
+  actorName: string
+): StorageLocation {
+  const db = readDb();
+  const clean = name.trim();
+  if (!clean) throw new Error("El nombre del gabinete o ubicación es obligatorio.");
+
+  const existingIdx = db.locations.findIndex(
+    (loc) => loc.name.toLowerCase() === clean.toLowerCase()
+  );
+  if (existingIdx !== -1) {
+    const updated: StorageLocation = {
+      ...db.locations[existingIdx],
+      name: clean,
+      description: description.trim() || db.locations[existingIdx].description,
+    };
+    db.locations[existingIdx] = updated;
+    writeDb(db);
+    return updated;
+  }
+
+  const created: StorageLocation = {
+    id: createId(),
+    name: clean,
+    description: description.trim(),
+    created_by: actorName || "Equipo de oficina",
+    created_at: new Date().toISOString(),
+  };
+  db.locations.push(created);
+  writeDb(db);
+  return created;
+}
+
+export function demoRenameLocation(
+  id: string,
+  newName: string,
+  newDescription: string
+): StorageLocation {
+  const db = readDb();
+  const clean = newName.trim();
+  if (!clean) throw new Error("El nombre de la ubicación no puede estar vacío.");
+  const idx = db.locations.findIndex((l) => l.id === id);
+  if (idx === -1) throw new Error("La ubicación no existe.");
+
+  const conflict = db.locations.some(
+    (l) => l.id !== id && l.name.toLowerCase() === clean.toLowerCase()
+  );
+  if (conflict) {
+    throw new Error(`Ya existe otra ubicación con el nombre "${clean}".`);
+  }
+
+  const oldName = db.locations[idx].name;
+  const updated: StorageLocation = {
+    ...db.locations[idx],
+    name: clean,
+    description: newDescription.trim(),
+  };
+  db.locations[idx] = updated;
+
+  if (oldName !== clean) {
+    const now = new Date().toISOString();
+    db.components = db.components.map((c) =>
+      c.location === oldName ? { ...c, location: clean, updated_at: now } : c
+    );
+  }
+
+  writeDb(db);
+  return updated;
+}
+
+export function demoDeleteLocation(id: string): void {
+  const db = readDb();
+  const idx = db.locations.findIndex((l) => l.id === id);
+  if (idx === -1) throw new Error("La ubicación no existe.");
+  const target = db.locations[idx];
+  const inUse = db.components.some((c) => c.location === target.name);
+  if (inUse) {
+    throw new Error(
+      `No puedes eliminar "${target.name}" porque hay componentes asignados a ella.`
+    );
+  }
+  db.locations.splice(idx, 1);
+  writeDb(db);
+}
+
 export function demoCreateComponent(payload: ComponentPayload, actorName: string): ComponentItem {
   const db = readDb();
   const name = payload.name.trim();
@@ -278,6 +433,8 @@ export function demoCreateComponent(payload: ComponentPayload, actorName: string
   if (!name) throw new Error("El nombre del componente es obligatorio.");
   if (!location) throw new Error("La ubicación física es obligatoria.");
   if (payload.quantity < 0) throw new Error("La cantidad no puede ser negativa.");
+
+  ensureLocationInDb(db, location, actorName);
 
   const now = new Date().toISOString();
   const newComp: ComponentItem = {
@@ -323,6 +480,8 @@ export function demoUpdateComponent(
   if (!name) throw new Error("El nombre del componente es obligatorio.");
   if (!location) throw new Error("La ubicación física es obligatoria.");
   if (payload.quantity < 0) throw new Error("La cantidad no puede ser negativa.");
+
+  ensureLocationInDb(db, location, actorName);
 
   const now = new Date().toISOString();
   const delta = payload.quantity - old.quantity;
@@ -394,17 +553,13 @@ export function demoAdjustStock(
   return updated;
 }
 
-export function demoCreateLoan(payload: LoanPayload, actorName: string): LoanRecord {
+export function demoCreateMultiLoan(
+  payload: MultiLoanPayload,
+  actorName: string
+): LoanRecord[] {
   const db = readDb();
-  const compIdx = db.components.findIndex((c) => c.id === payload.component_id);
-  if (compIdx === -1) throw new Error("El componente seleccionado ya no existe en el inventario.");
-
-  const comp = db.components[compIdx];
-  if (payload.quantity <= 0) throw new Error("La cantidad a prestar debe ser mayor a cero.");
-  if (comp.quantity < payload.quantity) {
-    throw new Error(
-      `Stock insuficiente para "${comp.name}". Disponible actualmente: ${comp.quantity} uds., solicitado: ${payload.quantity} uds.`
-    );
+  if (!payload.items || payload.items.length === 0) {
+    throw new Error("Debes seleccionar al menos un componente para prestar.");
   }
 
   const studentName = payload.student_name.trim();
@@ -414,94 +569,164 @@ export function demoCreateLoan(payload: LoanPayload, actorName: string): LoanRec
     throw new Error("Nombre del alumno, grupo y salón/aula son obligatorios.");
   }
 
-  const now = new Date().toISOString();
-  const newQty = comp.quantity - payload.quantity;
-  db.components[compIdx] = {
-    ...comp,
-    quantity: newQty,
-    updated_at: now,
-  };
-
-  const newLoan: LoanRecord = {
-    id: createId(),
-    component_id: comp.id,
-    component_name: comp.name,
-    component_location: comp.location,
-    quantity: payload.quantity,
-    student_name: studentName,
-    student_group: studentGroup,
-    classroom,
-    departure_time: payload.departure_time || now,
-    expected_return_time: payload.expected_return_time || null,
-    returned_at: null,
-    status: "active",
-    notes: payload.notes.trim(),
-    created_at: now,
-  };
-
-  db.loans.unshift(newLoan);
-  db.movements.unshift({
-    id: createId(),
-    component_id: comp.id,
-    component_name: comp.name,
-    movement_type: "loan_out",
-    quantity_delta: -payload.quantity,
-    quantity_after: newQty,
-    description: `Préstamo de ${payload.quantity} uds. a ${studentName} (${studentGroup}, Aula ${classroom})`,
-    actor_name: actorName || "Equipo de oficina",
-    created_at: now,
-  });
-
-  writeDb(db);
-  return newLoan;
-}
-
-export function demoReturnLoan(loanId: string, returnedAt: string, actorName: string): LoanRecord {
-  const db = readDb();
-  const loanIdx = db.loans.findIndex((l) => l.id === loanId);
-  if (loanIdx === -1) throw new Error("El registro de préstamo no existe.");
-
-  const loan = db.loans[loanIdx];
-  if (loan.status !== "active") {
-    throw new Error("Este préstamo ya fue marcado como devuelto anteriormente.");
+  // Agrupa cantidades si se repitió un mismo componente
+  const aggregated = new Map<string, number>();
+  for (const item of payload.items) {
+    if (item.quantity <= 0) {
+      throw new Error("Todas las cantidades a prestar deben ser mayores a cero.");
+    }
+    aggregated.set(
+      item.component_id,
+      (aggregated.get(item.component_id) ?? 0) + item.quantity
+    );
   }
 
-  const now = new Date().toISOString();
-  const updatedLoan: LoanRecord = {
-    ...loan,
-    status: "returned",
-    returned_at: returnedAt || now,
-  };
-  db.loans[loanIdx] = updatedLoan;
-
-  let newQty: number | null = null;
-  if (loan.component_id) {
-    const compIdx = db.components.findIndex((c) => c.id === loan.component_id);
-    if (compIdx !== -1) {
-      const comp = db.components[compIdx];
-      newQty = comp.quantity + loan.quantity;
-      db.components[compIdx] = {
-        ...comp,
-        quantity: newQty,
-        updated_at: now,
-      };
+  // Validación previa de todos los ítems antes de mutar (atomicidad)
+  for (const [compId, reqQty] of aggregated.entries()) {
+    const comp = db.components.find((c) => c.id === compId);
+    if (!comp) {
+      throw new Error("Uno de los componentes seleccionados ya no existe en el inventario.");
+    }
+    if (comp.quantity < reqQty) {
+      throw new Error(
+        `Stock insuficiente para "${comp.name}". Disponible actualmente: ${comp.quantity} uds., solicitado: ${reqQty} uds.`
+      );
     }
   }
 
-  db.movements.unshift({
-    id: createId(),
-    component_id: loan.component_id,
-    component_name: loan.component_name,
-    movement_type: "loan_return",
-    quantity_delta: loan.quantity,
-    quantity_after: newQty,
-    description: `Devolución de ${loan.quantity} uds. por ${loan.student_name} (${loan.student_group})`,
-    actor_name: actorName || "Equipo de oficina",
-    created_at: now,
-  });
+  const now = new Date().toISOString();
+  const groupId = createId();
+  const createdLoans: LoanRecord[] = [];
+
+  for (const [compId, reqQty] of aggregated.entries()) {
+    const compIdx = db.components.findIndex((c) => c.id === compId);
+    const comp = db.components[compIdx];
+    const newQty = comp.quantity - reqQty;
+    db.components[compIdx] = {
+      ...comp,
+      quantity: newQty,
+      updated_at: now,
+    };
+
+    const newLoan: LoanRecord = {
+      id: createId(),
+      loan_group_id: groupId,
+      component_id: comp.id,
+      component_name: comp.name,
+      component_location: comp.location,
+      quantity: reqQty,
+      student_name: studentName,
+      student_group: studentGroup,
+      classroom,
+      departure_time: payload.departure_time || now,
+      expected_return_time: payload.expected_return_time || null,
+      returned_at: null,
+      status: "active",
+      notes: payload.notes.trim(),
+      created_at: now,
+    };
+
+    db.loans.unshift(newLoan);
+    createdLoans.push(newLoan);
+
+    db.movements.unshift({
+      id: createId(),
+      component_id: comp.id,
+      component_name: comp.name,
+      movement_type: "loan_out",
+      quantity_delta: -reqQty,
+      quantity_after: newQty,
+      description: `Préstamo de ${reqQty} uds. a ${studentName} (${studentGroup}, Aula ${classroom})`,
+      actor_name: actorName || "Equipo de oficina",
+      created_at: now,
+    });
+  }
 
   writeDb(db);
-  return updatedLoan;
+  return createdLoans;
+}
+
+export function demoCreateLoan(payload: LoanPayload, actorName: string): LoanRecord {
+  const [created] = demoCreateMultiLoan(
+    {
+      items: [{ component_id: payload.component_id, quantity: payload.quantity }],
+      student_name: payload.student_name,
+      student_group: payload.student_group,
+      classroom: payload.classroom,
+      departure_time: payload.departure_time,
+      expected_return_time: payload.expected_return_time,
+      notes: payload.notes,
+    },
+    actorName
+  );
+  return created;
+}
+
+export function demoReturnLoanIds(
+  loanIds: string[],
+  returnedAt: string,
+  actorName: string
+): LoanRecord[] {
+  const db = readDb();
+  if (loanIds.length === 0) throw new Error("No se especificaron préstamos.");
+
+  const now = new Date().toISOString();
+  const returnedLoans: LoanRecord[] = [];
+
+  for (const loanId of loanIds) {
+    const loanIdx = db.loans.findIndex((l) => l.id === loanId);
+    if (loanIdx === -1) throw new Error("Uno de los préstamos no existe.");
+    const loan = db.loans[loanIdx];
+    if (loan.status !== "active") {
+      throw new Error(`El préstamo de "${loan.component_name}" ya fue devuelto anteriormente.`);
+    }
+  }
+
+  for (const loanId of loanIds) {
+    const loanIdx = db.loans.findIndex((l) => l.id === loanId);
+    const loan = db.loans[loanIdx];
+    const updatedLoan: LoanRecord = {
+      ...loan,
+      status: "returned",
+      returned_at: returnedAt || now,
+    };
+    db.loans[loanIdx] = updatedLoan;
+    returnedLoans.push(updatedLoan);
+
+    let newQty: number | null = null;
+    if (loan.component_id) {
+      const compIdx = db.components.findIndex((c) => c.id === loan.component_id);
+      if (compIdx !== -1) {
+        const comp = db.components[compIdx];
+        newQty = comp.quantity + loan.quantity;
+        db.components[compIdx] = {
+          ...comp,
+          quantity: newQty,
+          updated_at: now,
+        };
+      }
+    }
+
+    db.movements.unshift({
+      id: createId(),
+      component_id: loan.component_id,
+      component_name: loan.component_name,
+      movement_type: "loan_return",
+      quantity_delta: loan.quantity,
+      quantity_after: newQty,
+      description: `Devolución de ${loan.quantity} uds. por ${loan.student_name} (${loan.student_group})`,
+      actor_name: actorName || "Equipo de oficina",
+      created_at: now,
+    });
+  }
+
+  writeDb(db);
+  return returnedLoans;
+}
+
+export function demoReturnLoan(loanId: string, returnedAt: string, actorName: string): LoanRecord {
+  const [returned] = demoReturnLoanIds([loanId], returnedAt, actorName);
+  return returned;
 }
 
 export function demoDeleteComponent(componentId: string, actorName: string): void {

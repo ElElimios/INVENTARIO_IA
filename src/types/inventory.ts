@@ -1,5 +1,13 @@
 export type StockStatus = "available" | "low" | "out";
 
+export interface StorageLocation {
+  id: string;
+  name: string;
+  description: string;
+  created_by: string;
+  created_at: string;
+}
+
 export interface ComponentItem {
   id: string;
   name: string;
@@ -15,6 +23,7 @@ export type LoanStatus = "active" | "returned";
 
 export interface LoanRecord {
   id: string;
+  loan_group_id?: string | null;
   component_id: string | null;
   component_name: string;
   component_location: string;
@@ -59,9 +68,24 @@ export interface ComponentPayload {
   reason?: string;
 }
 
+export interface LoanItemInput {
+  component_id: string;
+  quantity: number;
+}
+
 export interface LoanPayload {
   component_id: string;
   quantity: number;
+  student_name: string;
+  student_group: string;
+  classroom: string;
+  departure_time: string;
+  expected_return_time: string | null;
+  notes: string;
+}
+
+export interface MultiLoanPayload {
+  items: LoanItemInput[];
   student_name: string;
   student_group: string;
   classroom: string;

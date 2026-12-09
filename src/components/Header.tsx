@@ -3,6 +3,8 @@
 import {
   ArrowUpRight,
   Cpu,
+  FileSpreadsheet,
+  MapPin,
   Plus,
   RefreshCw,
   UserCheck,
@@ -15,6 +17,8 @@ interface HeaderProps {
   connectionState: ConnectionState;
   actorName: string;
   onActorNameChange: (name: string) => void;
+  onOpenLocations: () => void;
+  onExportExcel: () => void;
   onOpenNewComponent: () => void;
   onOpenNewLoan: () => void;
   onRefresh: () => void;
@@ -25,6 +29,8 @@ export function Header({
   connectionState,
   actorName,
   onActorNameChange,
+  onOpenLocations,
+  onExportExcel,
   onOpenNewComponent,
   onOpenNewLoan,
   onRefresh,
@@ -61,7 +67,7 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3.5 sm:px-6 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
             <Cpu className="h-5 w-5 text-emerald-400" />
@@ -85,7 +91,7 @@ export function Header({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
             <UserCheck className="h-3.5 w-3.5 text-slate-400" />
             <span className="hidden sm:inline font-medium">Responsable:</span>
@@ -95,7 +101,7 @@ export function Header({
               onChange={(e) => onActorNameChange(e.target.value)}
               placeholder="Tu nombre"
               maxLength={40}
-              className="w-28 bg-transparent font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none sm:w-32"
+              className="w-24 bg-transparent font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none sm:w-28"
               aria-label="Nombre del responsable actual"
             />
           </label>
@@ -105,16 +111,35 @@ export function Header({
             onClick={onRefresh}
             disabled={isRefreshing}
             title="Sincronizar manualmente"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
-            <span className="hidden md:inline">Actualizar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenLocations}
+            title="Gestionar gabinetes y lugares de almacenamiento"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
+          >
+            <MapPin className="h-3.5 w-3.5 text-indigo-600" />
+            Gabinetes
+          </button>
+
+          <button
+            type="button"
+            onClick={onExportExcel}
+            title="Exportar base de datos completa a Excel (.xlsx con 3 hojas)"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 shadow-xs transition hover:bg-emerald-100"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+            Exportar Excel
           </button>
 
           <button
             type="button"
             onClick={onOpenNewComponent}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 shadow-xs transition hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow-xs transition hover:bg-slate-50 sm:text-sm"
           >
             <Plus className="h-4 w-4 text-slate-600" />
             Nuevo componente
@@ -123,7 +148,7 @@ export function Header({
           <button
             type="button"
             onClick={onOpenNewLoan}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 sm:text-sm"
           >
             <ArrowUpRight className="h-4 w-4" />
             Registrar préstamo

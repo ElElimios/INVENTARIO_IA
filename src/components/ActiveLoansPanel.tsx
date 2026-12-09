@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   GraduationCap,
+  Layers,
   MapPin,
   RotateCcw,
   School,
@@ -14,8 +15,14 @@ import type { LoanRecord } from "@/types/inventory";
 
 interface ActiveLoansPanelProps {
   loans: LoanRecord[];
-  onRequestReturn: (loan: LoanRecord) => void;
+  onRequestReturn: (loansToReturn: LoanRecord[]) => void;
   onNewLoan: () => void;
+}
+
+interface ActiveLoanGroup {
+  groupKey: string;
+  items: LoanRecord[];
+  lead: LoanRecord;
 }
 
 export function ActiveLoansPanel({
@@ -25,9 +32,9 @@ export function ActiveLoansPanel({
 }: ActiveLoansPanelProps) {
   const [search, setSearch] = useState("");
 
-  const activeLoans = useMemo(() => {
+  const groupedActiveLoans = useMemo<ActiveLoanGroup[]>(() => {
     const query = search.trim().toLowerCase();
-    return loans.filter((loan) => {
+    const active = loans.filter((loan) => {
       if (loan.status !== "active") return false;
       if (!query) return true;
       return (
@@ -37,8 +44,26 @@ export function ActiveLoansPanel({
         loan.component_name.toLowerCase().includes(query)
       );
     });
+
+    const groups = new Map<string, LoanRecord[]>();
+    for (const loan of active) {
+      const key = loan.loan_group_id || loan.id;
+      const list = groups.get(key) ?? [];
+      list.push(loan);
+      groups.set(key, list);
+    }
+
+    return Array.from(groups.entries()).map(([groupKey, items]) => ({
+      groupKey,
+      items,
+      lead: items[0],
+    }));
   }, [loans, search]);
 
+  const totalActiveItems = groupedActiveLoans.reduce(
+    (sum, g) => sum + g.items.length,
+    0
+  );
   const nowMs = Date.now();
 
   return (
@@ -46,10 +71,10 @@ export function ActiveLoansPanel({
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-bold text-slate-900">
-            Préstamos activos en curso ({activeLoans.length})
+            Préstamos activos en curso ({totalActiveItems})
           </h2>
           <p className="text-xs text-slate-500">
-            Material que salió del departamento y está pendiente de devolución.
+            Los préstamos de varios componentes se agrupan por pedido para devolverlos individualmente o juntos.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -70,7 +95,7 @@ export function ActiveLoansPanel({
         </div>
       </div>
 
-      {activeLoans.length === 0 ? (
+      {groupedActiveLoans.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white px-4 py-14 text-center">
           <CheckCircle2 className="h-10 w-10 text-emerald-500" />
           <p className="mt-3 text-sm font-semibold text-slate-800">
@@ -82,35 +107,32 @@ export function ActiveLoansPanel({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {activeLoans.map((loan) => {
+          {groupedActiveLoans.map(({ groupKey, items, lead }) => {
             const isOverdue =
-              loan.expected_return_time !== null &&
-              new Date(loan.expected_return_time).getTime() < nowMs;
+              lead.expected_return_time !== null &&
+              new Date(lead.expected_return_time).getTime() < nowMs;
+            const totalUnits = items.reduce((s, i) => s + i.quantity, 0);
 
             return (
               <article
-                key={loan.id}
+                key={groupKey}
                 className={`flex flex-col justify-between rounded-xl border bg-white p-4 shadow-xs transition ${
                   isOverdue ? "border-amber-300 bg-amber-50/20" : "border-slate-200"
                 }`}
               >
                 <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-xs font-bold text-indigo-700">
-                          {loan.quantity} uds.
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {items.length > 1 ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
+                          <Layers className="h-3 w-3" />
+                          Pedido múltiple · {items.length} componentes ({totalUnits} uds.)
                         </span>
-                        <h3 className="text-sm font-bold text-slate-900">
-                          {loan.component_name}
-                        </h3>
-                      </div>
-                      {loan.component_location ? (
-                        <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
-                          <MapPin className="h-3 w-3" />
-                          Guardar en: {loan.component_location}
-                        </p>
-                      ) : null}
+                      ) : (
+                        <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-xs font-bold text-indigo-700">
+                          {lead.quantity} uds.
+                        </span>
+                      )}
                     </div>
 
                     {isOverdue ? (
@@ -124,6 +146,44 @@ export function ActiveLoansPanel({
                     )}
                   </div>
 
+                  {/* Lista de componentes del pedido */}
+                  <div className="mt-3 space-y-2">
+                    {items.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-800">
+                              {item.quantity}x
+                            </span>
+                            <span className="truncate text-xs font-bold text-slate-900">
+                              {item.component_name}
+                            </span>
+                          </div>
+                          {item.component_location ? (
+                            <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
+                              <MapPin className="h-3 w-3" />
+                              {item.component_location}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        {items.length > 1 ? (
+                          <button
+                            type="button"
+                            onClick={() => onRequestReturn([item])}
+                            className="shrink-0 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                          >
+                            Devolver
+                          </button>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Datos del alumno */}
                   <div className="mt-3 grid grid-cols-1 gap-2 rounded-lg border border-slate-100 bg-slate-50/80 p-3 text-xs text-slate-700 sm:grid-cols-2">
                     <div className="flex items-center gap-2">
                       <GraduationCap className="h-4 w-4 shrink-0 text-slate-400" />
@@ -132,9 +192,9 @@ export function ActiveLoansPanel({
                           Alumno y grupo
                         </span>
                         <span className="font-semibold text-slate-900">
-                          {loan.student_name}
+                          {lead.student_name}
                         </span>{" "}
-                        <span className="text-slate-600">({loan.student_group})</span>
+                        <span className="text-slate-600">({lead.student_group})</span>
                       </div>
                     </div>
 
@@ -145,7 +205,7 @@ export function ActiveLoansPanel({
                           Salón / Aula
                         </span>
                         <span className="font-semibold text-slate-900">
-                          {loan.classroom}
+                          {lead.classroom}
                         </span>
                       </div>
                     </div>
@@ -156,10 +216,10 @@ export function ActiveLoansPanel({
                         <span>
                           Salida:{" "}
                           <strong className="font-mono text-slate-900">
-                            {formatDateTime(loan.departure_time)}
+                            {formatDateTime(lead.departure_time)}
                           </strong>
                         </span>
-                        {loan.expected_return_time ? (
+                        {lead.expected_return_time ? (
                           <span>
                             Regreso estimado:{" "}
                             <strong
@@ -167,7 +227,7 @@ export function ActiveLoansPanel({
                                 isOverdue ? "text-amber-700" : "text-slate-900"
                               }`}
                             >
-                              {formatTimeOnly(loan.expected_return_time)}
+                              {formatTimeOnly(lead.expected_return_time)}
                             </strong>
                           </span>
                         ) : null}
@@ -175,9 +235,9 @@ export function ActiveLoansPanel({
                     </div>
                   </div>
 
-                  {loan.notes ? (
+                  {lead.notes ? (
                     <p className="mt-2.5 text-xs text-slate-600 italic">
-                      Nota: {loan.notes}
+                      Nota: {lead.notes}
                     </p>
                   ) : null}
                 </div>
@@ -185,11 +245,13 @@ export function ActiveLoansPanel({
                 <div className="mt-4 flex justify-end border-t border-slate-100 pt-3">
                   <button
                     type="button"
-                    onClick={() => onRequestReturn(loan)}
+                    onClick={() => onRequestReturn(items)}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    Marcar como devuelto
+                    {items.length > 1
+                      ? `Devolver todo el pedido (${items.length})`
+                      : "Marcar como devuelto"}
                   </button>
                 </div>
               </article>
