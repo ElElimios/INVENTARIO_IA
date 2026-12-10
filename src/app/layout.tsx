@@ -16,6 +16,16 @@ export const metadata: Metadata = {
   title: "LabStock Electrónica | Inventario y Préstamos en Tiempo Real",
   description:
     "Sistema compartido para el control de inventario de componentes electrónicos, préstamos a alumnos y devoluciones en tiempo real.",
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true,
+    },
+  },
 };
 
 export default function RootLayout({

@@ -4,20 +4,24 @@ import {
   ArrowUpRight,
   Cpu,
   FileSpreadsheet,
+  LogOut,
   MapPin,
   Plus,
   RefreshCw,
+  Shield,
   Upload,
   UserCheck,
   Wifi,
   WifiOff,
 } from "lucide-react";
+import type { SessionUser } from "@/types/auth";
 import type { ConnectionState } from "@/types/inventory";
 
 interface HeaderProps {
   connectionState: ConnectionState;
-  actorName: string;
-  onActorNameChange: (name: string) => void;
+  currentUser: SessionUser;
+  onOpenUsersAdmin?: () => void;
+  onLogout: () => void;
   onOpenLocations: () => void;
   onExportExcel: () => void;
   onImportExcel: () => void;
@@ -29,8 +33,9 @@ interface HeaderProps {
 
 export function Header({
   connectionState,
-  actorName,
-  onActorNameChange,
+  currentUser,
+  onOpenUsersAdmin,
+  onLogout,
   onOpenLocations,
   onExportExcel,
   onImportExcel,
@@ -95,19 +100,43 @@ export function Header({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
-            <UserCheck className="h-3.5 w-3.5 text-slate-400" />
-            <span className="hidden sm:inline font-medium">Responsable:</span>
-            <input
-              type="text"
-              value={actorName}
-              onChange={(e) => onActorNameChange(e.target.value)}
-              placeholder="Tu nombre"
-              maxLength={40}
-              className="w-24 bg-transparent font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none sm:w-28"
-              aria-label="Nombre del responsable actual"
-            />
-          </label>
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">
+            <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+            <span className="font-semibold text-slate-900">
+              {currentUser.displayName}
+            </span>
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                currentUser.role === "admin"
+                  ? "bg-slate-900 text-emerald-400"
+                  : "bg-indigo-100 text-indigo-700"
+              }`}
+            >
+              {currentUser.role === "admin" ? "Admin" : "Operador"}
+            </span>
+          </div>
+
+          {currentUser.role === "admin" && onOpenUsersAdmin ? (
+            <button
+              type="button"
+              onClick={onOpenUsersAdmin}
+              title="Administrar usuarios, contraseñas y Google Authenticator 2FA"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-900 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-slate-800"
+            >
+              <Shield className="h-3.5 w-3.5 text-emerald-400" />
+              Usuarios
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={onLogout}
+            title="Cerrar sesión"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Salir</span>
+          </button>
 
           <button
             type="button"

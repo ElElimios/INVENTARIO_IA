@@ -10,7 +10,8 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 import { ActiveLoansPanel } from "@/components/ActiveLoansPanel";
 import { ComponentModal } from "@/components/ComponentModal";
 import { ExcelImportModal } from "@/components/ExcelImportModal";
@@ -25,9 +26,12 @@ import { LocationsModal } from "@/components/LocationsModal";
 import { ReturnConfirmModal } from "@/components/ReturnConfirmModal";
 import { StatsOverview } from "@/components/StatsOverview";
 import { ToastContainer } from "@/components/ToastContainer";
+import { UsersAdminModal } from "@/components/UsersAdminModal";
 import { useRealtimeInventory } from "@/hooks/useRealtimeInventory";
+import { logClientActivity } from "@/lib/activity-logger";
 import { exportDatabaseToExcel } from "@/lib/excel-export";
 import { SUPABASE_CONFIGURED } from "@/lib/supabase";
+import type { SessionUser } from "@/types/auth";
 import type {
   ComponentItem,
   ComponentPayload,
@@ -36,10 +40,13 @@ import type {
 
 type MainTab = "inventory" | "active_loans" | "history";
 
-const ACTOR_STORAGE_KEY = "labstock_actor_name";
+interface DashboardAppProps {
+  currentUser: SessionUser;
+}
 
-export function DashboardApp() {
-  const [actorName, setActorName] = useState("Encargado de Lab");
+export function DashboardApp({ currentUser }: DashboardAppProps) {
+  const router = useRouter();
+  const actorName = `${currentUser.displayName} (@${currentUser.username})`;
   const [activeTab, setActiveTab] = useState<MainTab>("inventory");
   const [searchQuery, setSearchQuery] = useState("");
   const [availabilityFilter, setAvailabilityFilter] =
@@ -50,6 +57,7 @@ export function DashboardApp() {
   // Modales
   const [locationsModalOpen, setLocationsModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [usersModalOpen, setUsersModalOpen] = useState(false);
   const [componentModalOpen, setComponentModalOpen] = useState(false);
   const [editingComponent, setEditingComponent] =
     useState<ComponentItem | null>(null);
@@ -59,21 +67,12 @@ export function DashboardApp() {
   >(null);
   const [loansToReturn, setLoansToReturn] = useState<LoanRecord[] | null>(null);
 
-  useEffect(() => {
-    const saved = window.localStorage.getItem(ACTOR_STORAGE_KEY);
-    if (saved) setActorName(saved);
-  }, []);
-
-  const handleActorNameChange = (name: string) => {
-    setActorName(name);
-    window.localStorage.setItem(ACTOR_STORAGE_KEY, name);
-  };
-
   const {
     locations,
     components,
     loans,
     movements,
+    activityLogs,
     loading,
     connectionState,
     connectionError,
@@ -81,6 +80,7 @@ export function DashboardApp() {
     toasts,
     dismissToast,
     refresh,
+    refreshActivityLogs,
     reconnectRealtime,
     handleUpsertLocation,
     handleRenameLocation,
@@ -126,15 +126,31 @@ export function DashboardApp() {
   };
 
   const handleExportExcel = () => {
-    exportDatabaseToExcel({ components, loans });
+    const filename = exportDatabaseToExcel({ components, loans });
+    void logClientActivity(
+      "excel_export",
+      "excel",
+      `Exportó archivo Excel (${filename}) con ${components.length} componentes y ${loans.length} préstamos`
+    ).then(() => refreshActivityLogs());
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.replace("/login");
+    router.refresh();
   };
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <Header
         connectionState={connectionState}
-        actorName={actorName}
-        onActorNameChange={handleActorNameChange}
+        currentUser={currentUser}
+        onOpenUsersAdmin={
+          currentUser.role === "admin"
+            ? () => setUsersModalOpen(true)
+            : undefined
+        }
+        onLogout={() => void handleLogout()}
         onOpenLocations={() => setLocationsModalOpen(true)}
         onExportExcel={handleExportExcel}
         onImportExcel={() => setImportModalOpen(true)}
@@ -313,6 +329,8 @@ export function DashboardApp() {
           <HistoryView
             loans={loans}
             movements={movements}
+            activityLogs={activityLogs}
+            onRefreshActivityLogs={() => void refreshActivityLogs()}
             onRequestReturn={(items) => setLoansToReturn(items)}
             onExportExcel={handleExportExcel}
           />
@@ -339,6 +357,15 @@ export function DashboardApp() {
         onClose={() => setImportModalOpen(false)}
         onImport={handleImportComponents}
       />
+
+      {currentUser.role === "admin" ? (
+        <UsersAdminModal
+          isOpen={usersModalOpen}
+          currentUser={currentUser}
+          onClose={() => setUsersModalOpen(false)}
+          onUsersChanged={() => void refreshActivityLogs()}
+        />
+      ) : null}
 
       <ComponentModal
         isOpen={componentModalOpen}

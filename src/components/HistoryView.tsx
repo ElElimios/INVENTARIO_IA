@@ -10,14 +10,18 @@ import {
   Layers,
   RotateCcw,
   Search,
+  ShieldCheck,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { downloadLoansCsv, formatDateTime } from "@/lib/formatters";
+import type { ActivityLogRecord } from "@/types/auth";
 import type { InventoryMovement, LoanRecord } from "@/types/inventory";
 
 interface HistoryViewProps {
   loans: LoanRecord[];
   movements: InventoryMovement[];
+  activityLogs: ActivityLogRecord[];
+  onRefreshActivityLogs?: () => void;
   onRequestReturn: (loans: LoanRecord[]) => void;
   onExportExcel: () => void;
 }
@@ -34,14 +38,47 @@ const MOVEMENT_LABELS: Record<
   delete: { label: "Baja", badge: "bg-rose-50 text-rose-700 border-rose-200" },
 };
 
+const ACTIVITY_CATEGORY_BADGES: Record<
+  string,
+  { label: string; badge: string }
+> = {
+  auth: {
+    label: "Acceso / 2FA",
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+  user: {
+    label: "Usuarios",
+    badge: "bg-slate-900 text-emerald-300 border-slate-800",
+  },
+  component: {
+    label: "Inventario",
+    badge: "bg-amber-50 text-amber-800 border-amber-200",
+  },
+  excel: {
+    label: "Excel",
+    badge: "bg-teal-50 text-teal-700 border-teal-200",
+  },
+  loan: {
+    label: "Préstamo",
+    badge: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  },
+  location: {
+    label: "Gabinete",
+    badge: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+};
+
 export function HistoryView({
   loans,
   movements,
+  activityLogs,
+  onRefreshActivityLogs,
   onRequestReturn,
   onExportExcel,
 }: HistoryViewProps) {
-  const [subTab, setSubTab] = useState<"loans" | "movements">("loans");
+  const [subTab, setSubTab] = useState<"loans" | "movements" | "activity">("loans");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "returned">("all");
+  const [activityFilter, setActivityFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [dateFilter, setDateFilter] = useState("");
 
@@ -90,6 +127,26 @@ export function HistoryView({
     });
   }, [movements, search, dateFilter]);
 
+  const filteredActivityLogs = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return activityLogs.filter((log) => {
+      if (activityFilter !== "all" && log.entity_type !== activityFilter) {
+        return false;
+      }
+      if (dateFilter) {
+        const logDate = new Date(log.created_at).toISOString().slice(0, 10);
+        if (logDate !== dateFilter) return false;
+      }
+      if (!query) return true;
+      return (
+        log.username.toLowerCase().includes(query) ||
+        log.display_name.toLowerCase().includes(query) ||
+        log.details.toLowerCase().includes(query) ||
+        log.action.toLowerCase().includes(query)
+      );
+    });
+  }, [activityLogs, activityFilter, search, dateFilter]);
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
       {/* Cabecera y selector de vista */}
@@ -119,6 +176,21 @@ export function HistoryView({
             <Activity className="h-3.5 w-3.5" />
             Bitácora de movimientos ({movements.length})
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSubTab("activity");
+              onRefreshActivityLogs?.();
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              subTab === "activity"
+                ? "bg-slate-900 text-white"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Actividad de usuarios ({activityLogs.length})
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -131,7 +203,9 @@ export function HistoryView({
               placeholder={
                 subTab === "loans"
                   ? "Buscar alumno, grupo, aula o componente..."
-                  : "Buscar componente, detalle o responsable..."
+                  : subTab === "activity"
+                    ? "Buscar usuario, acción o detalle..."
+                    : "Buscar componente, detalle o responsable..."
               }
               className="w-56 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
             />
@@ -170,6 +244,21 @@ export function HistoryView({
                 CSV
               </button>
             </>
+          ) : subTab === "activity" ? (
+            <select
+              value={activityFilter}
+              onChange={(e) => setActivityFilter(e.target.value)}
+              aria-label="Filtrar por categoría de actividad"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="all">Categoría: Todas</option>
+              <option value="auth">Accesos y 2FA</option>
+              <option value="user">Gestión de usuarios</option>
+              <option value="component">Inventario</option>
+              <option value="excel">Excel (Import / Export)</option>
+              <option value="loan">Préstamos</option>
+              <option value="location">Gabinetes</option>
+            </select>
           ) : null}
 
           <button
@@ -294,57 +383,113 @@ export function HistoryView({
             </table>
           </div>
         )
-      ) : filteredMovements.length === 0 ? (
+      ) : subTab === "movements" ? (
+        filteredMovements.length === 0 ? (
+          <div className="px-4 py-12 text-center text-xs text-slate-500">
+            No hay movimientos registrados para los filtros aplicados.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {filteredMovements.map((mov) => {
+              const meta = MOVEMENT_LABELS[mov.movement_type];
+              return (
+                <div
+                  key={mov.id}
+                  className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between hover:bg-slate-50/70"
+                >
+                  <div className="flex items-start gap-3">
+                    <span
+                      className={`mt-0.5 inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.badge}`}
+                    >
+                      {meta.label}
+                    </span>
+                    <div>
+                      <div className="font-semibold text-slate-900">
+                        {mov.component_name}
+                      </div>
+                      <p className="mt-0.5 text-slate-600">{mov.description}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        Registrado por: {mov.actor_name}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 sm:text-right">
+                    {mov.quantity_delta !== 0 ? (
+                      <span
+                        className={`font-mono text-sm font-bold ${
+                          mov.quantity_delta > 0 ? "text-emerald-600" : "text-rose-600"
+                        }`}
+                      >
+                        {mov.quantity_delta > 0
+                          ? `+${mov.quantity_delta}`
+                          : mov.quantity_delta}
+                      </span>
+                    ) : null}
+                    {mov.quantity_after !== null ? (
+                      <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600">
+                        Stock: {mov.quantity_after}
+                      </span>
+                    ) : null}
+                    <span className="font-mono text-[11px] text-slate-400">
+                      {formatDateTime(mov.created_at)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : filteredActivityLogs.length === 0 ? (
         <div className="px-4 py-12 text-center text-xs text-slate-500">
-          No hay movimientos registrados para los filtros aplicados.
+          No hay registros de actividad de usuarios para los filtros aplicados.
         </div>
       ) : (
         <div className="divide-y divide-slate-100">
-          {filteredMovements.map((mov) => {
-            const meta = MOVEMENT_LABELS[mov.movement_type];
+          {filteredActivityLogs.map((log) => {
+            const isFailed = log.action === "auth_login_failed";
+            const cat = ACTIVITY_CATEGORY_BADGES[log.entity_type] ?? {
+              label: log.action,
+              badge: "bg-slate-100 text-slate-700 border-slate-200",
+            };
+            const badgeStyle = isFailed
+              ? "bg-rose-50 text-rose-700 border-rose-200"
+              : cat.badge;
+            const badgeLabel = isFailed ? "Acceso fallido" : cat.label;
+
             return (
               <div
-                key={mov.id}
+                key={log.id}
                 className="flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between hover:bg-slate-50/70"
               >
                 <div className="flex items-start gap-3">
                   <span
-                    className={`mt-0.5 inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.badge}`}
+                    className={`mt-0.5 inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${badgeStyle}`}
                   >
-                    {meta.label}
+                    {badgeLabel}
                   </span>
                   <div>
-                    <div className="font-semibold text-slate-900">
-                      {mov.component_name}
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
+                      <span>{log.display_name}</span>
+                      <span className="font-mono text-[11px] font-normal text-slate-500">
+                        @{log.username}
+                      </span>
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
+                        {log.user_role}
+                      </span>
                     </div>
-                    <p className="mt-0.5 text-slate-600">{mov.description}</p>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
-                      Registrado por: {mov.actor_name}
-                    </p>
+                    <p className="mt-0.5 text-slate-600">{log.details}</p>
+                    {log.ip_address ? (
+                      <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                        IP: {log.ip_address}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4 sm:text-right">
-                  {mov.quantity_delta !== 0 ? (
-                    <span
-                      className={`font-mono text-sm font-bold ${
-                        mov.quantity_delta > 0 ? "text-emerald-600" : "text-rose-600"
-                      }`}
-                    >
-                      {mov.quantity_delta > 0
-                        ? `+${mov.quantity_delta}`
-                        : mov.quantity_delta}
-                    </span>
-                  ) : null}
-                  {mov.quantity_after !== null ? (
-                    <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600">
-                      Stock: {mov.quantity_after}
-                    </span>
-                  ) : null}
-                  <span className="font-mono text-[11px] text-slate-400">
-                    {formatDateTime(mov.created_at)}
-                  </span>
-                </div>
+                <span className="shrink-0 font-mono text-[11px] text-slate-400">
+                  {formatDateTime(log.created_at)}
+                </span>
               </div>
             );
           })}

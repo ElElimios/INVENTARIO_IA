@@ -663,3 +663,63 @@ select distinct trim(location), 'Sistema'
 from public.components
 where trim(coalesce(location, '')) <> ''
 on conflict (name) do nothing;
+
+-- ============================================================================
+-- 9. Usuarios de acceso web (Admin / Operadores) con 2FA (Google Authenticator)
+--    y Bitácora de Actividad de Usuarios
+-- ============================================================================
+
+create table if not exists public.app_users (
+  id uuid primary key default gen_random_uuid(),
+  username text not null unique,
+  display_name text not null,
+  role text not null default 'operator' check (role in ('admin', 'operator')),
+  password_hash text not null,
+  totp_secret text not null,
+  totp_enabled boolean not null default false,
+  is_active boolean not null default true,
+  last_login_at timestamptz,
+  created_by text not null default 'Sistema',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create unique index if not exists idx_app_users_username_lower
+  on public.app_users (lower(username));
+
+create table if not exists public.app_activity_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.app_users(id) on delete set null,
+  username text not null,
+  display_name text not null,
+  user_role text not null default 'operator',
+  action text not null,
+  entity_type text not null default '',
+  details text not null,
+  ip_address text not null default '',
+  user_agent text not null default '',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_app_activity_logs_created_at
+  on public.app_activity_logs (created_at desc);
+
+create index if not exists idx_app_activity_logs_username
+  on public.app_activity_logs (username);
+
+alter table public.app_users enable row level security;
+alter table public.app_activity_logs enable row level security;
+
+drop policy if exists "Acceso compartido a usuarios app" on public.app_users;
+create policy "Acceso compartido a usuarios app"
+  on public.app_users for all
+  to anon, authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists "Acceso compartido a logs actividad" on public.app_activity_logs;
+create policy "Acceso compartido a logs actividad"
+  on public.app_activity_logs for all
+  to anon, authenticated
+  using (true)
+  with check (true);

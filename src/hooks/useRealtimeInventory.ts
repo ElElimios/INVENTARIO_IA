@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { logClientActivity } from "@/lib/activity-logger";
 import { subscribeDemoStore } from "@/lib/demo-store";
 import {
   adjustComponentStock,
@@ -15,6 +16,7 @@ import {
   upsertStorageLocation,
 } from "@/lib/inventory-service";
 import { getSupabaseClient, SUPABASE_CONFIGURED } from "@/lib/supabase";
+import type { ActivityLogRecord } from "@/types/auth";
 import type {
   ComponentItem,
   ComponentPayload,
@@ -55,6 +57,7 @@ export function useRealtimeInventory(actorName: string) {
   const [components, setComponents] = useState<ComponentItem[]>([]);
   const [loans, setLoans] = useState<LoanRecord[]>([]);
   const [movements, setMovements] = useState<InventoryMovement[]>([]);
+  const [activityLogs, setActivityLogs] = useState<ActivityLogRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [connectionState, setConnectionState] = useState<ConnectionState>(
     SUPABASE_CONFIGURED ? "connecting" : "demo"
@@ -86,6 +89,19 @@ export function useRealtimeInventory(actorName: string) {
     }, 3000);
   };
 
+  const refreshActivityLogs = useCallback(async () => {
+    try {
+      const res = await fetch("/api/activity-logs?limit=300");
+      if (!res.ok) return;
+      const data = (await res.json()) as { logs?: ActivityLogRecord[] };
+      if (Array.isArray(data.logs)) {
+        setActivityLogs(data.logs);
+      }
+    } catch {
+      // ignora errores transitorios
+    }
+  }, []);
+
   const loadSnapshot = useCallback(
     async (silent = false): Promise<boolean> => {
       if (!silent) setLoading(true);
@@ -97,6 +113,7 @@ export function useRealtimeInventory(actorName: string) {
         setMovements(snapshot.movements);
         setLastSyncAt(new Date().toISOString());
         setRestHealthy(true);
+        void refreshActivityLogs();
         return true;
       } catch (err) {
         const message =
@@ -120,7 +137,7 @@ export function useRealtimeInventory(actorName: string) {
         if (!silent) setLoading(false);
       }
     },
-    [pushToast]
+    [pushToast, refreshActivityLogs]
   );
 
   useEffect(() => {
@@ -279,7 +296,13 @@ export function useRealtimeInventory(actorName: string) {
     async (name: string, description: string) => {
       const saved = await upsertStorageLocation(name, description, actorName);
       setLocations((prev) => upsertById(prev, saved, sortLocations));
+      void logClientActivity(
+        "location_create",
+        "location",
+        `Guardó ubicación/gabinete "${saved.name}"`
+      );
       if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
+      else void refreshActivityLogs();
       pushToast({
         type: "success",
         title: "Ubicación guardada",
@@ -287,7 +310,7 @@ export function useRealtimeInventory(actorName: string) {
       });
       return saved;
     },
-    [actorName, loadSnapshot, pushToast]
+    [actorName, loadSnapshot, pushToast, refreshActivityLogs]
   );
 
   const handleRenameLocation = useCallback(
@@ -302,7 +325,13 @@ export function useRealtimeInventory(actorName: string) {
           )
         );
       }
+      void logClientActivity(
+        "location_rename",
+        "location",
+        `Actualizó ubicación "${prevLoc?.name ?? updated.name}" → "${updated.name}"`
+      );
       if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
+      else void refreshActivityLogs();
       pushToast({
         type: "success",
         title: "Ubicación actualizada",
@@ -310,21 +339,27 @@ export function useRealtimeInventory(actorName: string) {
       });
       return updated;
     },
-    [loadSnapshot, locations, pushToast]
+    [loadSnapshot, locations, pushToast, refreshActivityLogs]
   );
 
   const handleDeleteLocation = useCallback(
     async (location: StorageLocation) => {
       await deleteStorageLocation(location);
       setLocations((prev) => prev.filter((l) => l.id !== location.id));
+      void logClientActivity(
+        "location_delete",
+        "location",
+        `Eliminó ubicación "${location.name}"`
+      );
       if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
+      else void refreshActivityLogs();
       pushToast({
         type: "info",
         title: "Ubicación eliminada",
         description: location.name,
       });
     },
-    [loadSnapshot, pushToast]
+    [loadSnapshot, pushToast, refreshActivityLogs]
   );
 
   const handleCreateComponent = useCallback(
@@ -332,6 +367,11 @@ export function useRealtimeInventory(actorName: string) {
       const created = await createComponent(payload, actorName);
       markLocalAction(created.id);
       setComponents((prev) => upsertById(prev, created, sortComponents));
+      await logClientActivity(
+        "inventory_create",
+        "component",
+        `Agregó componente "${created.name}" (${created.quantity} uds. en ${created.location})`
+      );
       void loadSnapshot(true);
       pushToast({
         type: "success",
@@ -348,6 +388,11 @@ export function useRealtimeInventory(actorName: string) {
       const updated = await updateComponent(id, payload, actorName);
       markLocalAction(updated.id);
       setComponents((prev) => upsertById(prev, updated, sortComponents));
+      await logClientActivity(
+        "inventory_update",
+        "component",
+        `Actualizó componente "${updated.name}" (Stock: ${updated.quantity} uds., Ubicación: ${updated.location})`
+      );
       void loadSnapshot(true);
       pushToast({
         type: "success",
@@ -404,12 +449,17 @@ export function useRealtimeInventory(actorName: string) {
         }
       }
 
-      await loadSnapshot(true);
-
       const parts: string[] = [];
       if (created > 0) parts.push(`${created} creado(s)`);
       if (updated > 0) parts.push(`${updated} actualizado(s)`);
       if (skipped > 0) parts.push(`${skipped} sin cambios/omitido(s)`);
+
+      await logClientActivity(
+        "inventory_import",
+        "excel",
+        `Importó Excel de inventario (${parts.join(", ") || "sin cambios"})`
+      );
+      await loadSnapshot(true);
 
       pushToast({
         type: "success",
@@ -432,7 +482,13 @@ export function useRealtimeInventory(actorName: string) {
       );
       markLocalAction(updated.id);
       setComponents((prev) => upsertById(prev, updated, sortComponents));
+      void logClientActivity(
+        "inventory_adjust",
+        "component",
+        `Ajustó stock de "${updated.name}" (${delta > 0 ? `+${delta}` : delta}, stock final: ${updated.quantity})`
+      );
       if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
+      else void refreshActivityLogs();
       pushToast({
         type: "info",
         title: "Stock ajustado",
@@ -440,21 +496,27 @@ export function useRealtimeInventory(actorName: string) {
       });
       return updated;
     },
-    [actorName, loadSnapshot, pushToast]
+    [actorName, loadSnapshot, pushToast, refreshActivityLogs]
   );
 
   const handleDeleteComponent = useCallback(
     async (component: ComponentItem) => {
       await deleteComponent(component, actorName);
       setComponents((prev) => prev.filter((c) => c.id !== component.id));
+      void logClientActivity(
+        "inventory_delete",
+        "component",
+        `Eliminó componente "${component.name}" (${component.location})`
+      );
       if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
+      else void refreshActivityLogs();
       pushToast({
         type: "info",
         title: "Componente eliminado",
         description: component.name,
       });
     },
-    [actorName, loadSnapshot, pushToast]
+    [actorName, loadSnapshot, pushToast, refreshActivityLogs]
   );
 
   const handleCreateMultiLoan = useCallback(
@@ -480,8 +542,17 @@ export function useRealtimeInventory(actorName: string) {
             : c;
         })
       );
-      if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
       const totalUnits = createdLoans.reduce((s, l) => s + l.quantity, 0);
+      const summaryItems = createdLoans
+        .map((l) => `${l.quantity}x ${l.component_name}`)
+        .join(", ");
+      void logClientActivity(
+        "loan_create",
+        "loan",
+        `Registró préstamo a ${payload.student_name} (${payload.student_group}, Aula ${payload.classroom}): ${summaryItems}`
+      );
+      if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
+      else void refreshActivityLogs();
       pushToast({
         type: "success",
         title:
@@ -492,7 +563,7 @@ export function useRealtimeInventory(actorName: string) {
       });
       return createdLoans;
     },
-    [actorName, loadSnapshot, pushToast]
+    [actorName, loadSnapshot, pushToast, refreshActivityLogs]
   );
 
   const handleReturnLoans = useCallback(
@@ -516,8 +587,17 @@ export function useRealtimeInventory(actorName: string) {
           return restored > 0 ? { ...c, quantity: c.quantity + restored } : c;
         })
       );
-      if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
       const totalUnits = updatedLoans.reduce((s, l) => s + l.quantity, 0);
+      const summaryItems = updatedLoans
+        .map((l) => `${l.quantity}x ${l.component_name} (${l.student_name})`)
+        .join(", ");
+      void logClientActivity(
+        "loan_return",
+        "loan",
+        `Confirmó devolución de ${totalUnits} uds.: ${summaryItems}`
+      );
+      if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
+      else void refreshActivityLogs();
       pushToast({
         type: "success",
         title:
@@ -528,7 +608,7 @@ export function useRealtimeInventory(actorName: string) {
       });
       return updatedLoans;
     },
-    [actorName, loadSnapshot, pushToast]
+    [actorName, loadSnapshot, pushToast, refreshActivityLogs]
   );
 
   return {
@@ -536,6 +616,7 @@ export function useRealtimeInventory(actorName: string) {
     components,
     loans,
     movements,
+    activityLogs,
     loading,
     connectionState,
     connectionError,
@@ -544,6 +625,7 @@ export function useRealtimeInventory(actorName: string) {
     toasts,
     dismissToast,
     refresh: () => loadSnapshot(false),
+    refreshActivityLogs,
     reconnectRealtime,
     handleUpsertLocation,
     handleRenameLocation,
