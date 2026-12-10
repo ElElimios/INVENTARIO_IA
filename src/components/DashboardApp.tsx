@@ -13,6 +13,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { ActiveLoansPanel } from "@/components/ActiveLoansPanel";
 import { ComponentModal } from "@/components/ComponentModal";
+import { ExcelImportModal } from "@/components/ExcelImportModal";
 import { Header } from "@/components/Header";
 import { HistoryView } from "@/components/HistoryView";
 import {
@@ -48,6 +49,7 @@ export function DashboardApp() {
 
   // Modales
   const [locationsModalOpen, setLocationsModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [componentModalOpen, setComponentModalOpen] = useState(false);
   const [editingComponent, setEditingComponent] =
     useState<ComponentItem | null>(null);
@@ -85,6 +87,7 @@ export function DashboardApp() {
     handleDeleteLocation,
     handleCreateComponent,
     handleUpdateComponent,
+    handleImportComponents,
     handleAdjustStock,
     handleDeleteComponent,
     handleCreateMultiLoan,
@@ -123,7 +126,7 @@ export function DashboardApp() {
   };
 
   const handleExportExcel = () => {
-    exportDatabaseToExcel({ components, loans, movements });
+    exportDatabaseToExcel({ components, loans });
   };
 
   return (
@@ -134,6 +137,7 @@ export function DashboardApp() {
         onActorNameChange={handleActorNameChange}
         onOpenLocations={() => setLocationsModalOpen(true)}
         onExportExcel={handleExportExcel}
+        onImportExcel={() => setImportModalOpen(true)}
         onOpenNewComponent={handleOpenNewComponent}
         onOpenNewLoan={() => handleOpenLoan()}
         onRefresh={() => void refresh()}
@@ -327,6 +331,13 @@ export function DashboardApp() {
           await handleRenameLocation(id, newName, newDesc);
         }}
         onDeleteLocation={handleDeleteLocation}
+      />
+
+      <ExcelImportModal
+        isOpen={importModalOpen}
+        existingComponents={components}
+        onClose={() => setImportModalOpen(false)}
+        onImport={handleImportComponents}
       />
 
       <ComponentModal

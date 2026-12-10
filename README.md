@@ -18,7 +18,7 @@ Lista para subirse a **GitHub** y desplegarse en **Vercel** con **Supabase (Post
 ### 2. Préstamos múltiples y devoluciones sin errores operativos
 - **Préstamos con múltiples componentes:** Un alumno puede llevar varios componentes distintos en un solo pedido (`create_multi_loan`), descontando todo en una única transacción atómica.
 - **Confirmación segura de devolución:** Se pueden devolver componentes de forma individual o devolver todo el pedido en un clic (`return_loan_ids`), validando atómicamente `status = 'active'` para evitar devoluciones duplicadas.
-- **Historial consultable y exportación completa:** Registro permanente de préstamos activos/devueltos con búsqueda, filtro por fecha, bitácora de movimientos, exportación a **CSV** y exportación completa de la base de datos a un único **Excel (`.xlsx`) con 3 hojas** (`Inventario`, `Prestamos` y `Componentes`).
+- **Historial consultable y exportación completa:** Registro permanente de préstamos activos/devueltos con búsqueda, filtro por fecha, bitácora de movimientos, exportación a **CSV** e importación/exportación en **Excel (`.xlsx`)** con las hojas `Inventario` y `Prestamos`.
 
 ### 3. Modo Demo Local automático
 Si aún no has configurado las variables de Supabase, la aplicación arranca automáticamente en **Modo Demo Local** (almacenamiento en `localStorage` y sincronización en vivo entre pestañas con `BroadcastChannel`) para que puedas probar todo el flujo de inmediato.

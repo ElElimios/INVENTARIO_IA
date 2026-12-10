@@ -7,6 +7,7 @@ import {
   MapPin,
   Plus,
   RefreshCw,
+  Upload,
   UserCheck,
   Wifi,
   WifiOff,
@@ -19,6 +20,7 @@ interface HeaderProps {
   onActorNameChange: (name: string) => void;
   onOpenLocations: () => void;
   onExportExcel: () => void;
+  onImportExcel: () => void;
   onOpenNewComponent: () => void;
   onOpenNewLoan: () => void;
   onRefresh: () => void;
@@ -31,6 +33,7 @@ export function Header({
   onActorNameChange,
   onOpenLocations,
   onExportExcel,
+  onImportExcel,
   onOpenNewComponent,
   onOpenNewLoan,
   onRefresh,
@@ -128,8 +131,18 @@ export function Header({
 
           <button
             type="button"
+            onClick={onImportExcel}
+            title="Importar inventario desde Excel (.xlsx, hoja Inventario)"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
+          >
+            <Upload className="h-3.5 w-3.5 text-emerald-700" />
+            Importar Excel
+          </button>
+
+          <button
+            type="button"
             onClick={onExportExcel}
-            title="Exportar base de datos completa a Excel (.xlsx con 3 hojas)"
+            title="Exportar inventario y préstamos a Excel (.xlsx con hojas Inventario y Prestamos)"
             className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 shadow-xs transition hover:bg-emerald-100"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />

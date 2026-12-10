@@ -359,6 +359,69 @@ export function useRealtimeInventory(actorName: string) {
     [actorName, loadSnapshot, pushToast]
   );
 
+  const handleImportComponents = useCallback(
+    async (
+      rows: ComponentPayload[],
+      mode: "upsert" | "create_only"
+    ): Promise<{ created: number; updated: number; skipped: number }> => {
+      const existingByName = new Map(
+        components.map((c) => [c.name.trim().toLowerCase(), c])
+      );
+
+      let created = 0;
+      let updated = 0;
+      let skipped = 0;
+
+      for (const payload of rows) {
+        const existing = existingByName.get(payload.name.trim().toLowerCase());
+        if (existing) {
+          if (mode === "create_only") {
+            skipped++;
+            continue;
+          }
+          const isUnchanged =
+            existing.name === payload.name &&
+            existing.quantity === payload.quantity &&
+            existing.low_stock_threshold === payload.low_stock_threshold &&
+            existing.location === payload.location &&
+            existing.details === payload.details;
+          if (isUnchanged) {
+            skipped++;
+            continue;
+          }
+          const saved = await updateComponent(
+            existing.id,
+            { ...payload, reason: "Importación desde Excel" },
+            actorName
+          );
+          markLocalAction(saved.id);
+          updated++;
+        } else {
+          const saved = await createComponent(payload, actorName);
+          markLocalAction(saved.id);
+          existingByName.set(saved.name.trim().toLowerCase(), saved);
+          created++;
+        }
+      }
+
+      await loadSnapshot(true);
+
+      const parts: string[] = [];
+      if (created > 0) parts.push(`${created} creado(s)`);
+      if (updated > 0) parts.push(`${updated} actualizado(s)`);
+      if (skipped > 0) parts.push(`${skipped} sin cambios/omitido(s)`);
+
+      pushToast({
+        type: "success",
+        title: "Importación de Excel completada",
+        description: parts.length > 0 ? parts.join(" · ") : "Sin cambios aplicados",
+      });
+
+      return { created, updated, skipped };
+    },
+    [actorName, components, loadSnapshot, pushToast]
+  );
+
   const handleAdjustStock = useCallback(
     async (componentId: string, delta: number, reason: string) => {
       const updated = await adjustComponentStock(
@@ -487,6 +550,7 @@ export function useRealtimeInventory(actorName: string) {
     handleDeleteLocation,
     handleCreateComponent,
     handleUpdateComponent,
+    handleImportComponents,
     handleAdjustStock,
     handleDeleteComponent,
     handleCreateMultiLoan,
