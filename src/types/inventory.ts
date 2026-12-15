@@ -8,9 +8,17 @@ export interface StorageLocation {
   created_at: string;
 }
 
+export interface ComponentTag {
+  id: string;
+  name: string;
+  created_by: string;
+  created_at: string;
+}
+
 export interface ComponentItem {
   id: string;
   name: string;
+  tag: string;
   quantity: number;
   low_stock_threshold: number;
   details: string;
@@ -61,6 +69,7 @@ export interface InventoryMovement {
 
 export interface ComponentPayload {
   name: string;
+  tag: string;
   quantity: number;
   low_stock_threshold: number;
   details: string;

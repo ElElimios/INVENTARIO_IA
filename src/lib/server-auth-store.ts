@@ -25,12 +25,17 @@ const globalForAuth = globalThis as unknown as {
   __labstockDemoAuth?: DemoAuthDatabase;
 };
 
+function sanitizeEnv(value: string | undefined): string {
+  if (!value) return "";
+  return value.trim().replace(/^["']|["']$/g, "").trim();
+}
+
 function getServerSupabase(): SupabaseClient | null {
   if (!SUPABASE_CONFIGURED) return null;
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!.trim().replace(/\/+$/, "");
+  const url = sanitizeEnv(process.env.NEXT_PUBLIC_SUPABASE_URL).replace(/\/+$/, "");
   const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!.trim();
+    sanitizeEnv(process.env.SUPABASE_SERVICE_ROLE_KEY) ||
+    sanitizeEnv(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -82,6 +87,11 @@ function mapSupabaseTableError(error: unknown, table: string): Error {
   ) {
     return new Error(
       `Falta ejecutar la actualización de supabase/schema.sql en tu proyecto de Supabase (tabla "${table}" no encontrada).`
+    );
+  }
+  if (msg.toLowerCase().includes("permission denied")) {
+    return new Error(
+      `Permiso denegado en Supabase para "${table}". Ejecuta los GRANT actualizados de supabase/schema.sql en el SQL Editor (o configura SUPABASE_SERVICE_ROLE_KEY en el servidor).`
     );
   }
   return new Error(msg);

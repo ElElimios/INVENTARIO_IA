@@ -1,9 +1,10 @@
 "use client";
 
-import { AlertTriangle, MapPin, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, MapPin, Plus, Tag, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   fromLocalDateTimeInputValue,
+  getTagBadgeClasses,
   toLocalDateTimeInputValue,
 } from "@/lib/formatters";
 import type { ComponentItem, MultiLoanPayload } from "@/types/inventory";
@@ -330,19 +331,29 @@ export function LoanModal({
                           })}
                         </select>
                         {selectedComp ? (
-                          <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-500">
-                            <MapPin className="h-3 w-3" />
-                            {selectedComp.location} — Disponible:{" "}
-                            <strong
-                              className={`font-mono ${
-                                selectedComp.quantity === 0
-                                  ? "text-rose-600"
-                                  : "text-emerald-700"
-                              }`}
-                            >
-                              {selectedComp.quantity} uds.
-                            </strong>
-                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="h-3 w-3" />
+                              {selectedComp.location} — Disponible:{" "}
+                              <strong
+                                className={`font-mono ${
+                                  selectedComp.quantity === 0
+                                    ? "text-rose-600"
+                                    : "text-emerald-700"
+                                }`}
+                              >
+                                {selectedComp.quantity} uds.
+                              </strong>
+                            </span>
+                            {selectedComp.tag ? (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getTagBadgeClasses(selectedComp.tag)}`}
+                              >
+                                <Tag className="h-2.5 w-2.5" />
+                                {selectedComp.tag}
+                              </span>
+                            ) : null}
+                          </div>
                         ) : null}
                       </div>
 

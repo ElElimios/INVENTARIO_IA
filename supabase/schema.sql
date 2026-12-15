@@ -17,10 +17,21 @@ create table if not exists public.storage_locations (
 
 create index if not exists idx_storage_locations_name on public.storage_locations (name);
 
+-- 1.1 Tabla de etiquetas compartidas para clasificar componentes
+create table if not exists public.component_tags (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  created_by text not null default 'Equipo de oficina',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_component_tags_name on public.component_tags (name);
+
 -- 2. Tabla de componentes electrónicos
 create table if not exists public.components (
   id uuid primary key default gen_random_uuid(),
   name text not null,
+  tag text not null default '',
   quantity integer not null default 0 check (quantity >= 0),
   low_stock_threshold integer not null default 5 check (low_stock_threshold >= 0),
   details text not null default '',
@@ -29,7 +40,10 @@ create table if not exists public.components (
   updated_at timestamptz not null default now()
 );
 
+alter table public.components add column if not exists tag text not null default '';
+
 create index if not exists idx_components_name on public.components (name);
+create index if not exists idx_components_tag on public.components (tag);
 create index if not exists idx_components_location on public.components (location);
 
 -- 3. Tabla de préstamos (salidas y devoluciones, individuales o por pedido múltiple)
@@ -77,6 +91,7 @@ create index if not exists idx_movements_created_at on public.inventory_movement
 
 -- 5. Habilitar Realtime (REPLICA IDENTITY FULL + publicación)
 alter table public.storage_locations replica identity full;
+alter table public.component_tags replica identity full;
 alter table public.components replica identity full;
 alter table public.loans replica identity full;
 alter table public.inventory_movements replica identity full;
@@ -88,6 +103,13 @@ begin
     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'storage_locations'
   ) then
     alter publication supabase_realtime add table public.storage_locations;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'component_tags'
+  ) then
+    alter publication supabase_realtime add table public.component_tags;
   end if;
 
   if not exists (
@@ -114,6 +136,7 @@ end $$;
 
 -- 6. Políticas RLS para uso interno del departamento (sin login obligatorio)
 alter table public.storage_locations enable row level security;
+alter table public.component_tags enable row level security;
 alter table public.components enable row level security;
 alter table public.loans enable row level security;
 alter table public.inventory_movements enable row level security;
@@ -121,6 +144,13 @@ alter table public.inventory_movements enable row level security;
 drop policy if exists "Acceso compartido a ubicaciones" on public.storage_locations;
 create policy "Acceso compartido a ubicaciones"
   on public.storage_locations for all
+  to anon, authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists "Acceso compartido a etiquetas" on public.component_tags;
+create policy "Acceso compartido a etiquetas"
+  on public.component_tags for all
   to anon, authenticated
   using (true)
   with check (true);
@@ -231,14 +261,117 @@ begin
 end;
 $$;
 
+-- 7.2.1 Guardar o asegurar etiqueta compartida
+create or replace function public.upsert_component_tag(
+  p_name text,
+  p_actor_name text default 'Equipo de oficina'
+)
+returns public.component_tags
+language plpgsql
+security invoker
+as $$
+declare
+  v_tag public.component_tags;
+  v_clean text := trim(coalesce(p_name, ''));
+begin
+  if v_clean = '' then
+    raise exception 'El nombre de la etiqueta es obligatorio.';
+  end if;
+
+  insert into public.component_tags (name, created_by)
+  values (
+    v_clean,
+    coalesce(nullif(trim(p_actor_name), ''), 'Equipo de oficina')
+  )
+  on conflict (name) do update
+    set name = excluded.name
+  returning * into v_tag;
+
+  return v_tag;
+end;
+$$;
+
+-- 7.2.2 Renombrar etiqueta compartida y sincronizar componentes asociados
+create or replace function public.rename_component_tag(
+  p_id uuid,
+  p_new_name text
+)
+returns public.component_tags
+language plpgsql
+security invoker
+as $$
+declare
+  v_old public.component_tags;
+  v_updated public.component_tags;
+  v_clean text := trim(coalesce(p_new_name, ''));
+begin
+  if v_clean = '' then
+    raise exception 'El nombre de la etiqueta no puede estar vacío.';
+  end if;
+
+  select * into v_old from public.component_tags where id = p_id for update;
+  if not found then
+    raise exception 'La etiqueta no existe.';
+  end if;
+
+  if exists (
+    select 1 from public.component_tags
+    where lower(name) = lower(v_clean) and id <> p_id
+  ) then
+    raise exception 'Ya existe otra etiqueta con el nombre "%".', v_clean;
+  end if;
+
+  update public.component_tags
+  set name = v_clean
+  where id = p_id
+  returning * into v_updated;
+
+  if v_old.name <> v_clean then
+    update public.components
+    set tag = v_clean,
+        updated_at = now()
+    where tag = v_old.name;
+  end if;
+
+  return v_updated;
+end;
+$$;
+
+-- 7.2.3 Eliminar etiqueta compartida y limpiar referencia en componentes
+create or replace function public.delete_component_tag(
+  p_id uuid
+)
+returns void
+language plpgsql
+security invoker
+as $$
+declare
+  v_old public.component_tags;
+begin
+  select * into v_old from public.component_tags where id = p_id for update;
+  if not found then
+    raise exception 'La etiqueta no existe.';
+  end if;
+
+  update public.components
+  set tag = '',
+      updated_at = now()
+  where tag = v_old.name;
+
+  delete from public.component_tags where id = p_id;
+end;
+$$;
+
 -- 7.3 Crear componente + guardar ubicación compartida + bitácora
+drop function if exists public.create_component_with_log(text, integer, integer, text, text, text);
 create or replace function public.create_component_with_log(
   p_name text,
   p_quantity integer,
   p_low_stock_threshold integer,
   p_details text,
   p_location text,
-  p_actor_name text default 'Equipo de oficina'
+  p_actor_name text default 'Equipo de oficina',
+  p_tag text default ''
 )
 returns public.components
 language plpgsql
@@ -247,6 +380,7 @@ as $$
 declare
   v_comp public.components;
   v_actor text := coalesce(nullif(trim(p_actor_name), ''), 'Equipo de oficina');
+  v_tag text := coalesce(trim(p_tag), '');
 begin
   if trim(coalesce(p_name, '')) = '' then
     raise exception 'El nombre del componente es obligatorio.';
@@ -265,8 +399,14 @@ begin
   values (trim(p_location), v_actor)
   on conflict (name) do nothing;
 
-  insert into public.components (name, quantity, low_stock_threshold, details, location)
-  values (trim(p_name), p_quantity, p_low_stock_threshold, coalesce(trim(p_details), ''), trim(p_location))
+  if v_tag <> '' then
+    insert into public.component_tags (name, created_by)
+    values (v_tag, v_actor)
+    on conflict (name) do nothing;
+  end if;
+
+  insert into public.components (name, tag, quantity, low_stock_threshold, details, location)
+  values (trim(p_name), v_tag, p_quantity, p_low_stock_threshold, coalesce(trim(p_details), ''), trim(p_location))
   returning * into v_comp;
 
   insert into public.inventory_movements (
@@ -277,7 +417,8 @@ begin
     'create',
     v_comp.quantity,
     v_comp.quantity,
-    'Alta de componente en ' || v_comp.location || ' (' || v_comp.quantity || ' uds.)',
+    'Alta de componente en ' || v_comp.location || ' (' || v_comp.quantity || ' uds.)' ||
+      case when v_tag <> '' then ' [' || v_tag || ']' else '' end,
     v_actor
   );
 
@@ -286,6 +427,7 @@ end;
 $$;
 
 -- 7.4 Actualizar componente + guardar ubicación compartida + bitácora
+drop function if exists public.update_component_with_log(uuid, text, integer, integer, text, text, text, text);
 create or replace function public.update_component_with_log(
   p_id uuid,
   p_name text,
@@ -294,7 +436,8 @@ create or replace function public.update_component_with_log(
   p_details text,
   p_location text,
   p_reason text default '',
-  p_actor_name text default 'Equipo de oficina'
+  p_actor_name text default 'Equipo de oficina',
+  p_tag text default ''
 )
 returns public.components
 language plpgsql
@@ -306,6 +449,7 @@ declare
   v_delta integer;
   v_desc text;
   v_actor text := coalesce(nullif(trim(p_actor_name), ''), 'Equipo de oficina');
+  v_tag text := coalesce(trim(p_tag), '');
 begin
   select * into v_old from public.components where id = p_id for update;
   if not found then
@@ -325,11 +469,18 @@ begin
   values (trim(p_location), v_actor)
   on conflict (name) do nothing;
 
+  if v_tag <> '' then
+    insert into public.component_tags (name, created_by)
+    values (v_tag, v_actor)
+    on conflict (name) do nothing;
+  end if;
+
   v_delta := p_quantity - v_old.quantity;
 
   update public.components
   set
     name = trim(p_name),
+    tag = v_tag,
     quantity = p_quantity,
     low_stock_threshold = greatest(0, p_low_stock_threshold),
     details = coalesce(trim(p_details), ''),
@@ -643,18 +794,18 @@ end;
 $$;
 
 -- 8. Datos iniciales de ejemplo
-insert into public.components (name, quantity, low_stock_threshold, details, location)
+insert into public.components (name, tag, quantity, low_stock_threshold, details, location)
 select * from (
   values
-    ('Arduino Uno R3', 18, 5, 'Microcontrolador ATmega328P, cable USB-B incluido, 5V', 'Gabinete A - Cajón 1'),
-    ('ESP32 DevKit V1 (Wi-Fi + BLE)', 14, 4, '30 pines, CP2102, 3.3V lógica, compatible Arduino IDE', 'Gabinete A - Cajón 2'),
-    ('Sensor DHT11 (Temperatura y Humedad)', 22, 5, 'Módulo 3 pines con resistencia pull-up integrada, 3.3V-5V', 'Estante B - Caja 3'),
-    ('Resistencia 220Ω 1/4W (Paquete x10)', 45, 10, 'Tolerancia ±5%, película de carbón, ideal para LEDs', 'Estante C - Organizador 1'),
-    ('Protoboard 830 Puntos', 16, 5, 'Placa de pruebas sin soldadura con rieles de alimentación', 'Gabinete B - Repisa 1'),
-    ('Sensor Ultrasónico HC-SR04', 4, 5, 'Rango 2cm - 400cm, 5V DC, trigger/echo', 'Estante B - Caja 4'),
-    ('Driver Puente H L298N', 0, 3, 'Doble puente H para motores DC / paso a paso hasta 2A', 'Gabinete A - Cajón 4'),
-    ('Multímetro Digital Truper MUT-33', 6, 2, 'Voltaje AC/DC, corriente, resistencia, continuidad y diodos', 'Vitrina Principal - Nivel 2')
-) as seed(name, quantity, low_stock_threshold, details, location)
+    ('Arduino Uno R3', 'Microcontrolador', 18, 5, 'Microcontrolador ATmega328P, cable USB-B incluido, 5V', 'Gabinete A - Cajón 1'),
+    ('ESP32 DevKit V1 (Wi-Fi + BLE)', 'Microcontrolador', 14, 4, '30 pines, CP2102, 3.3V lógica, compatible Arduino IDE', 'Gabinete A - Cajón 2'),
+    ('Sensor DHT11 (Temperatura y Humedad)', 'Sensor', 22, 5, 'Módulo 3 pines con resistencia pull-up integrada, 3.3V-5V', 'Estante B - Caja 3'),
+    ('Resistencia 220Ω 1/4W (Paquete x10)', 'Pasivo', 45, 10, 'Tolerancia ±5%, película de carbón, ideal para LEDs', 'Estante C - Organizador 1'),
+    ('Protoboard 830 Puntos', 'Prototipado', 16, 5, 'Placa de pruebas sin soldadura con rieles de alimentación', 'Gabinete B - Repisa 1'),
+    ('Sensor Ultrasónico HC-SR04', 'Sensor', 4, 5, 'Rango 2cm - 400cm, 5V DC, trigger/echo', 'Estante B - Caja 4'),
+    ('Driver Puente H L298N', 'Actuador', 0, 3, 'Doble puente H para motores DC / paso a paso hasta 2A', 'Gabinete A - Cajón 4'),
+    ('Multímetro Digital Truper MUT-33', 'Instrumentación', 6, 2, 'Voltaje AC/DC, corriente, resistencia, continuidad y diodos', 'Vitrina Principal - Nivel 2')
+) as seed(name, tag, quantity, low_stock_threshold, details, location)
 where not exists (select 1 from public.components limit 1);
 
 -- Sincroniza ubicaciones existentes hacia storage_locations
@@ -662,6 +813,13 @@ insert into public.storage_locations (name, created_by)
 select distinct trim(location), 'Sistema'
 from public.components
 where trim(coalesce(location, '')) <> ''
+on conflict (name) do nothing;
+
+-- Sincroniza etiquetas existentes hacia component_tags
+insert into public.component_tags (name, created_by)
+select distinct trim(tag), 'Sistema'
+from public.components
+where trim(coalesce(tag, '')) <> ''
 on conflict (name) do nothing;
 
 -- ============================================================================
@@ -709,6 +867,15 @@ create index if not exists idx_app_activity_logs_username
 
 alter table public.app_users enable row level security;
 alter table public.app_activity_logs enable row level security;
+
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on table public.storage_locations to anon, authenticated, service_role;
+grant select, insert, update, delete on table public.component_tags to anon, authenticated, service_role;
+grant select, insert, update, delete on table public.components to anon, authenticated, service_role;
+grant select, insert, update, delete on table public.loans to anon, authenticated, service_role;
+grant select, insert, update, delete on table public.inventory_movements to anon, authenticated, service_role;
+grant select, insert, update, delete on table public.app_users to anon, authenticated, service_role;
+grant select, insert, update, delete on table public.app_activity_logs to anon, authenticated, service_role;
 
 drop policy if exists "Acceso compartido a usuarios app" on public.app_users;
 create policy "Acceso compartido a usuarios app"

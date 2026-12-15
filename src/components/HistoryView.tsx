@@ -66,6 +66,10 @@ const ACTIVITY_CATEGORY_BADGES: Record<
     label: "Gabinete",
     badge: "bg-slate-100 text-slate-700 border-slate-200",
   },
+  tag: {
+    label: "Etiqueta",
+    badge: "bg-violet-50 text-violet-700 border-violet-200",
+  },
 };
 
 export function HistoryView({
@@ -258,6 +262,7 @@ export function HistoryView({
               <option value="excel">Excel (Import / Export)</option>
               <option value="loan">Préstamos</option>
               <option value="location">Gabinetes</option>
+              <option value="tag">Etiquetas</option>
             </select>
           ) : null}
 

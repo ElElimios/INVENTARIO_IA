@@ -18,6 +18,7 @@ export const INVENTORY_IMPORT_REQUIRED_HEADERS = [
 
 export const INVENTORY_IMPORT_HEADERS = [
   "Nombre",
+  "Etiqueta",
   "Cantidad",
   "Stock_Minimo",
   "Ubicacion",
@@ -26,6 +27,7 @@ export const INVENTORY_IMPORT_HEADERS = [
 
 export const INVENTORY_EXPORT_HEADERS = [
   "Nombre",
+  "Etiqueta",
   "Cantidad",
   "Stock_Minimo",
   "Ubicacion",
@@ -108,6 +110,7 @@ export function buildExportWorkbook({
   const inventoryRows: CellValue[][] = components.map((comp) => {
     const baseRow: CellValue[] = [
       comp.name,
+      comp.tag || "",
       comp.quantity,
       comp.low_stock_threshold,
       comp.location,
@@ -290,6 +293,7 @@ export function parseInventoryWorkbookBuffer(
   }
 
   const nameCol = headerIndex.get("Nombre")!;
+  const tagCol = headerIndex.get("Etiqueta");
   const qtyCol = headerIndex.get("Cantidad")!;
   const minStockCol = headerIndex.get("Stock_Minimo")!;
   const locationCol = headerIndex.get("Ubicacion")!;
@@ -306,6 +310,7 @@ export function parseInventoryWorkbookBuffer(
 
     const relevantCells = [
       row[nameCol],
+      tagCol !== undefined ? row[tagCol] : "",
       row[qtyCol],
       row[minStockCol],
       row[locationCol],
@@ -318,6 +323,7 @@ export function parseInventoryWorkbookBuffer(
     totalNonEmptyRows++;
 
     const name = cellText(row[nameCol]);
+    const tag = tagCol !== undefined ? cellText(row[tagCol]) : "";
     const location = cellText(row[locationCol]);
     const details = detailsCol !== undefined ? cellText(row[detailsCol]) : "";
     const qtyRaw = row[qtyCol];
@@ -371,6 +377,7 @@ export function parseInventoryWorkbookBuffer(
       rowNumber,
       payload: {
         name,
+        tag,
         quantity: quantity!,
         low_stock_threshold: lowStockThreshold!,
         location,

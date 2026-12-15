@@ -8,11 +8,14 @@ import {
   createComponent,
   createMultiLoan,
   deleteComponent,
+  deleteComponentTag,
   deleteStorageLocation,
   fetchInventorySnapshot,
+  renameComponentTag,
   renameStorageLocation,
   returnLoanIds,
   updateComponent,
+  upsertComponentTag,
   upsertStorageLocation,
 } from "@/lib/inventory-service";
 import { getSupabaseClient, SUPABASE_CONFIGURED } from "@/lib/supabase";
@@ -20,6 +23,7 @@ import type { ActivityLogRecord } from "@/types/auth";
 import type {
   ComponentItem,
   ComponentPayload,
+  ComponentTag,
   ConnectionState,
   InventoryMovement,
   LoanRecord,
@@ -43,6 +47,9 @@ function upsertById<T extends { id: string }>(
 const sortLocations = (a: StorageLocation, b: StorageLocation) =>
   a.name.localeCompare(b.name, "es");
 
+const sortTags = (a: ComponentTag, b: ComponentTag) =>
+  a.name.localeCompare(b.name, "es");
+
 const sortComponents = (a: ComponentItem, b: ComponentItem) =>
   a.name.localeCompare(b.name, "es");
 
@@ -54,6 +61,7 @@ const sortMovements = (a: InventoryMovement, b: InventoryMovement) =>
 
 export function useRealtimeInventory(actorName: string) {
   const [locations, setLocations] = useState<StorageLocation[]>([]);
+  const [tags, setTags] = useState<ComponentTag[]>([]);
   const [components, setComponents] = useState<ComponentItem[]>([]);
   const [loans, setLoans] = useState<LoanRecord[]>([]);
   const [movements, setMovements] = useState<InventoryMovement[]>([]);
@@ -108,6 +116,7 @@ export function useRealtimeInventory(actorName: string) {
       try {
         const snapshot = await fetchInventorySnapshot();
         setLocations(snapshot.locations);
+        setTags(snapshot.tags);
         setComponents(snapshot.components);
         setLoans(snapshot.loans);
         setMovements(snapshot.movements);
@@ -184,6 +193,23 @@ export function useRealtimeInventory(actorName: string) {
       )
       .on(
         "postgres_changes",
+        { event: "*", schema: "public", table: "component_tags" },
+        (payload) => {
+          if (cancelled) return;
+          setLastSyncAt(new Date().toISOString());
+          if (payload.eventType === "DELETE") {
+            const oldRow = payload.old as { id?: string };
+            if (oldRow?.id) {
+              setTags((prev) => prev.filter((t) => t.id !== oldRow.id));
+            }
+            return;
+          }
+          const row = payload.new as ComponentTag;
+          setTags((prev) => upsertById(prev, row, sortTags));
+        }
+      )
+      .on(
+        "postgres_changes",
         { event: "*", schema: "public", table: "components" },
         (payload) => {
           if (cancelled) return;
@@ -196,7 +222,13 @@ export function useRealtimeInventory(actorName: string) {
             return;
           }
           const row = payload.new as ComponentItem;
-          setComponents((prev) => upsertById(prev, row, sortComponents));
+          setComponents((prev) =>
+            upsertById(
+              prev,
+              { ...row, tag: typeof row.tag === "string" ? row.tag : "" },
+              sortComponents
+            )
+          );
         }
       )
       .on(
@@ -362,6 +394,79 @@ export function useRealtimeInventory(actorName: string) {
     [loadSnapshot, pushToast, refreshActivityLogs]
   );
 
+  const handleUpsertTag = useCallback(
+    async (name: string) => {
+      const saved = await upsertComponentTag(name, actorName);
+      setTags((prev) => upsertById(prev, saved, sortTags));
+      void logClientActivity(
+        "tag_create",
+        "tag",
+        `Agregó etiqueta "${saved.name}"`
+      );
+      if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
+      else void refreshActivityLogs();
+      pushToast({
+        type: "success",
+        title: "Etiqueta guardada",
+        description: `"${saved.name}" disponible para todo el equipo`,
+      });
+      return saved;
+    },
+    [actorName, loadSnapshot, pushToast, refreshActivityLogs]
+  );
+
+  const handleRenameTag = useCallback(
+    async (id: string, newName: string) => {
+      const prevTag = tags.find((t) => t.id === id);
+      const updated = await renameComponentTag(id, newName);
+      setTags((prev) => upsertById(prev, updated, sortTags));
+      if (prevTag && prevTag.name !== updated.name) {
+        setComponents((prev) =>
+          prev.map((c) =>
+            c.tag === prevTag.name ? { ...c, tag: updated.name } : c
+          )
+        );
+      }
+      void logClientActivity(
+        "tag_rename",
+        "tag",
+        `Renombró etiqueta "${prevTag?.name ?? updated.name}" → "${updated.name}"`
+      );
+      if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
+      else void refreshActivityLogs();
+      pushToast({
+        type: "success",
+        title: "Etiqueta actualizada",
+        description: updated.name,
+      });
+      return updated;
+    },
+    [loadSnapshot, pushToast, refreshActivityLogs, tags]
+  );
+
+  const handleDeleteTag = useCallback(
+    async (tag: ComponentTag) => {
+      await deleteComponentTag(tag);
+      setTags((prev) => prev.filter((t) => t.id !== tag.id));
+      setComponents((prev) =>
+        prev.map((c) => (c.tag === tag.name ? { ...c, tag: "" } : c))
+      );
+      void logClientActivity(
+        "tag_delete",
+        "tag",
+        `Eliminó etiqueta "${tag.name}"`
+      );
+      if (!SUPABASE_CONFIGURED) void loadSnapshot(true);
+      else void refreshActivityLogs();
+      pushToast({
+        type: "info",
+        title: "Etiqueta eliminada",
+        description: tag.name,
+      });
+    },
+    [loadSnapshot, pushToast, refreshActivityLogs]
+  );
+
   const handleCreateComponent = useCallback(
     async (payload: ComponentPayload) => {
       const created = await createComponent(payload, actorName);
@@ -370,7 +475,7 @@ export function useRealtimeInventory(actorName: string) {
       await logClientActivity(
         "inventory_create",
         "component",
-        `Agregó componente "${created.name}" (${created.quantity} uds. en ${created.location})`
+        `Agregó componente "${created.name}"${created.tag ? ` [${created.tag}]` : ""} (${created.quantity} uds. en ${created.location})`
       );
       void loadSnapshot(true);
       pushToast({
@@ -426,6 +531,7 @@ export function useRealtimeInventory(actorName: string) {
           }
           const isUnchanged =
             existing.name === payload.name &&
+            existing.tag === payload.tag &&
             existing.quantity === payload.quantity &&
             existing.low_stock_threshold === payload.low_stock_threshold &&
             existing.location === payload.location &&
@@ -613,6 +719,7 @@ export function useRealtimeInventory(actorName: string) {
 
   return {
     locations,
+    tags,
     components,
     loans,
     movements,
@@ -630,6 +737,9 @@ export function useRealtimeInventory(actorName: string) {
     handleUpsertLocation,
     handleRenameLocation,
     handleDeleteLocation,
+    handleUpsertTag,
+    handleRenameTag,
+    handleDeleteTag,
     handleCreateComponent,
     handleUpdateComponent,
     handleImportComponents,

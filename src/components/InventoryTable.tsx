@@ -9,12 +9,14 @@ import {
   Pencil,
   Plus,
   Search,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { getStockStatus } from "@/lib/formatters";
+import { getStockStatus, getTagBadgeClasses, getUniqueTags } from "@/lib/formatters";
 import type {
   ComponentItem,
+  ComponentTag,
   LoanRecord,
   StorageLocation,
 } from "@/types/inventory";
@@ -24,6 +26,7 @@ export type AvailabilityFilter = "all" | "available" | "alerts" | "low" | "out";
 interface InventoryTableProps {
   components: ComponentItem[];
   locations: StorageLocation[];
+  tags: ComponentTag[];
   loans: LoanRecord[];
   searchQuery: string;
   onSearchChange: (value: string) => void;
@@ -31,6 +34,8 @@ interface InventoryTableProps {
   onAvailabilityChange: (value: AvailabilityFilter) => void;
   locationFilter: string;
   onLocationChange: (value: string) => void;
+  tagFilter: string;
+  onTagChange: (value: string) => void;
   onQuickAdjust: (component: ComponentItem, delta: number) => Promise<void>;
   onOpenLoanForComponent: (component: ComponentItem) => void;
   onEditComponent: (component: ComponentItem) => void;
@@ -40,6 +45,7 @@ interface InventoryTableProps {
 export function InventoryTable({
   components,
   locations: savedLocations,
+  tags: savedTags,
   loans,
   searchQuery,
   onSearchChange,
@@ -47,6 +53,8 @@ export function InventoryTable({
   onAvailabilityChange,
   locationFilter,
   onLocationChange,
+  tagFilter,
+  onTagChange,
   onQuickAdjust,
   onOpenLoanForComponent,
   onEditComponent,
@@ -66,6 +74,15 @@ export function InventoryTable({
     return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
   }, [savedLocations, components]);
 
+  const tags = useMemo(() => {
+    const set = new Set<string>(getUniqueTags(components));
+    for (const saved of savedTags) {
+      const clean = saved.name.trim();
+      if (clean) set.add(clean);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
+  }, [components, savedTags]);
+
   const activeLoanCountByComponent = useMemo(() => {
     const map = new Map<string, number>();
     for (const loan of loans) {
@@ -79,15 +96,28 @@ export function InventoryTable({
   const filtered = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return components.filter((item) => {
+      const itemTag = (item.tag ?? "").trim();
       if (query) {
         const matchesText =
           item.name.toLowerCase().includes(query) ||
+          itemTag.toLowerCase().includes(query) ||
           item.details.toLowerCase().includes(query) ||
           item.location.toLowerCase().includes(query);
         if (!matchesText) return false;
       }
 
       if (locationFilter !== "all" && item.location !== locationFilter) {
+        return false;
+      }
+
+      if (tagFilter === "__none__" && itemTag !== "") {
+        return false;
+      }
+      if (
+        tagFilter !== "all" &&
+        tagFilter !== "__none__" &&
+        itemTag.toLowerCase() !== tagFilter.toLowerCase()
+      ) {
         return false;
       }
 
@@ -99,7 +129,7 @@ export function InventoryTable({
 
       return true;
     });
-  }, [components, searchQuery, locationFilter, availabilityFilter]);
+  }, [components, searchQuery, locationFilter, tagFilter, availabilityFilter]);
 
   const runAdjust = async (component: ComponentItem, delta: number) => {
     setBusyId(component.id);
@@ -130,7 +160,7 @@ export function InventoryTable({
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Buscar componente por nombre, valor, especificaciones o ubicación..."
+            placeholder="Buscar por nombre, etiqueta, valor, especificaciones o ubicación..."
             className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
           />
         </div>
@@ -159,6 +189,21 @@ export function InventoryTable({
             {locations.map((loc) => (
               <option key={loc} value={loc}>
                 {loc}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={tagFilter}
+            onChange={(e) => onTagChange(e.target.value)}
+            aria-label="Filtrar por etiqueta"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+          >
+            <option value="all">Etiqueta: Todas</option>
+            <option value="__none__">Sin etiqueta</option>
+            {tags.map((tag) => (
+              <option key={tag} value={tag}>
+                {tag}
               </option>
             ))}
           </select>
@@ -207,7 +252,28 @@ export function InventoryTable({
                     }`}
                   >
                     <td className="px-4 py-3.5 align-top">
-                      <div className="font-semibold text-slate-900">{item.name}</div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-slate-900">
+                          {item.name}
+                        </span>
+                        {item.tag ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onTagChange(
+                                tagFilter.toLowerCase() === item.tag.toLowerCase()
+                                  ? "all"
+                                  : item.tag
+                              )
+                            }
+                            title="Filtrar por esta etiqueta"
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition hover:opacity-80 ${getTagBadgeClasses(item.tag)}`}
+                          >
+                            <Tag className="h-2.5 w-2.5" />
+                            {item.tag}
+                          </button>
+                        ) : null}
+                      </div>
                       {item.details ? (
                         <p className="mt-0.5 max-w-md text-xs text-slate-500 leading-relaxed">
                           {item.details}
@@ -353,13 +419,17 @@ export function InventoryTable({
           Mostrando <strong>{filtered.length}</strong> de{" "}
           <strong>{components.length}</strong> componentes
         </span>
-        {(searchQuery || availabilityFilter !== "all" || locationFilter !== "all") && (
+        {(searchQuery ||
+          availabilityFilter !== "all" ||
+          locationFilter !== "all" ||
+          tagFilter !== "all") && (
           <button
             type="button"
             onClick={() => {
               onSearchChange("");
               onAvailabilityChange("all");
               onLocationChange("all");
+              onTagChange("all");
             }}
             className="font-medium text-indigo-600 hover:underline"
           >

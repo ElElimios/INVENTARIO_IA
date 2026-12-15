@@ -1,6 +1,7 @@
 import type {
   ComponentItem,
   ComponentPayload,
+  ComponentTag,
   InventoryMovement,
   LoanPayload,
   LoanRecord,
@@ -10,6 +11,7 @@ import type {
 
 interface DemoDatabase {
   locations: StorageLocation[];
+  tags: ComponentTag[];
   components: ComponentItem[];
   loans: LoanRecord[];
   movements: InventoryMovement[];
@@ -43,6 +45,7 @@ function createInitialSeed(): DemoDatabase {
     {
       id: c1,
       name: "Arduino Uno R3",
+      tag: "Microcontrolador",
       quantity: 15,
       low_stock_threshold: 5,
       details: "Microcontrolador ATmega328P, cable USB-B incluido, 5V",
@@ -53,6 +56,7 @@ function createInitialSeed(): DemoDatabase {
     {
       id: c2,
       name: "ESP32 DevKit V1 (Wi-Fi + BLE)",
+      tag: "Microcontrolador",
       quantity: 12,
       low_stock_threshold: 4,
       details: "30 pines, CP2102, 3.3V lógica, compatible Arduino IDE",
@@ -63,6 +67,7 @@ function createInitialSeed(): DemoDatabase {
     {
       id: c3,
       name: "Sensor DHT11 (Temperatura y Humedad)",
+      tag: "Sensor",
       quantity: 20,
       low_stock_threshold: 5,
       details: "Módulo 3 pines con resistencia pull-up integrada, 3.3V-5V",
@@ -73,6 +78,7 @@ function createInitialSeed(): DemoDatabase {
     {
       id: c4,
       name: "Resistencia 220Ω 1/4W (Paquete x10)",
+      tag: "Pasivo",
       quantity: 45,
       low_stock_threshold: 10,
       details: "Tolerancia ±5%, película de carbón, ideal para LEDs",
@@ -83,6 +89,7 @@ function createInitialSeed(): DemoDatabase {
     {
       id: c5,
       name: "Protoboard 830 Puntos",
+      tag: "Prototipado",
       quantity: 14,
       low_stock_threshold: 5,
       details: "Placa de pruebas sin soldadura con rieles de alimentación",
@@ -93,6 +100,7 @@ function createInitialSeed(): DemoDatabase {
     {
       id: c6,
       name: "Sensor Ultrasónico HC-SR04",
+      tag: "Sensor",
       quantity: 3,
       low_stock_threshold: 5,
       details: "Rango 2cm - 400cm, 5V DC, trigger/echo",
@@ -103,6 +111,7 @@ function createInitialSeed(): DemoDatabase {
     {
       id: c7,
       name: "Driver Puente H L298N",
+      tag: "Actuador",
       quantity: 0,
       low_stock_threshold: 3,
       details: "Doble puente H para motores DC / paso a paso hasta 2A",
@@ -113,6 +122,7 @@ function createInitialSeed(): DemoDatabase {
     {
       id: c8,
       name: "Multímetro Digital Truper MUT-33",
+      tag: "Instrumentación",
       quantity: 6,
       low_stock_threshold: 2,
       details: "Voltaje AC/DC, corriente, resistencia, continuidad y diodos",
@@ -127,6 +137,16 @@ function createInitialSeed(): DemoDatabase {
     id: createId(),
     name,
     description: "",
+    created_by: "Sistema",
+    created_at: nowIso(-2400),
+  }));
+
+  const uniqueTagNames = Array.from(
+    new Set(components.map((c) => c.tag).filter(Boolean))
+  );
+  const tags: ComponentTag[] = uniqueTagNames.map((name) => ({
+    id: createId(),
+    name,
     created_by: "Sistema",
     created_at: nowIso(-2400),
   }));
@@ -241,11 +261,14 @@ function createInitialSeed(): DemoDatabase {
     },
   ];
 
-  return { locations, components, loans, movements };
+  return { locations, tags, components, loans, movements };
 }
 
 function normalizeDb(db: Partial<DemoDatabase>): DemoDatabase {
-  const components = db.components ?? [];
+  const components = (db.components ?? []).map((c) => ({
+    ...c,
+    tag: typeof c.tag === "string" ? c.tag : "",
+  }));
   const loans = db.loans ?? [];
   const movements = db.movements ?? [];
   let locations = db.locations ?? [];
@@ -259,7 +282,19 @@ function normalizeDb(db: Partial<DemoDatabase>): DemoDatabase {
       created_at: new Date().toISOString(),
     }));
   }
-  return { locations, components, loans, movements };
+  let tags = db.tags;
+  if (!Array.isArray(tags)) {
+    const tagNames = Array.from(
+      new Set(components.map((c) => c.tag.trim()).filter(Boolean))
+    );
+    tags = tagNames.map((name) => ({
+      id: createId(),
+      name,
+      created_by: "Sistema",
+      created_at: new Date().toISOString(),
+    }));
+  }
+  return { locations, tags, components, loans, movements };
 }
 
 function readDb(): DemoDatabase {
@@ -305,6 +340,19 @@ function ensureLocationInDb(db: DemoDatabase, name: string, actorName: string): 
   }
 }
 
+function ensureTagInDb(db: DemoDatabase, name: string, actorName: string): void {
+  const clean = name.trim();
+  if (!clean) return;
+  if (!db.tags.some((t) => t.name.toLowerCase() === clean.toLowerCase())) {
+    db.tags.push({
+      id: createId(),
+      name: clean,
+      created_by: actorName || "Equipo de oficina",
+      created_at: new Date().toISOString(),
+    });
+  }
+}
+
 export function subscribeDemoStore(onChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
 
@@ -329,6 +377,7 @@ export function demoFetchAll(): DemoDatabase {
   const db = readDb();
   return {
     locations: [...db.locations].sort((a, b) => a.name.localeCompare(b.name, "es")),
+    tags: [...db.tags].sort((a, b) => a.name.localeCompare(b.name, "es")),
     components: [...db.components].sort((a, b) => a.name.localeCompare(b.name, "es")),
     loans: [...db.loans].sort(
       (a, b) => new Date(b.departure_time).getTime() - new Date(a.departure_time).getTime()
@@ -426,6 +475,74 @@ export function demoDeleteLocation(id: string): void {
   writeDb(db);
 }
 
+export function demoUpsertTag(name: string, actorName: string): ComponentTag {
+  const db = readDb();
+  const clean = name.trim();
+  if (!clean) throw new Error("El nombre de la etiqueta es obligatorio.");
+
+  const existing = db.tags.find(
+    (t) => t.name.toLowerCase() === clean.toLowerCase()
+  );
+  if (existing) {
+    return existing;
+  }
+
+  const created: ComponentTag = {
+    id: createId(),
+    name: clean,
+    created_by: actorName || "Equipo de oficina",
+    created_at: new Date().toISOString(),
+  };
+  db.tags.push(created);
+  writeDb(db);
+  return created;
+}
+
+export function demoRenameTag(id: string, newName: string): ComponentTag {
+  const db = readDb();
+  const clean = newName.trim();
+  if (!clean) throw new Error("El nombre de la etiqueta no puede estar vacío.");
+  const idx = db.tags.findIndex((t) => t.id === id);
+  if (idx === -1) throw new Error("La etiqueta no existe.");
+
+  const conflict = db.tags.some(
+    (t) => t.id !== id && t.name.toLowerCase() === clean.toLowerCase()
+  );
+  if (conflict) {
+    throw new Error(`Ya existe otra etiqueta con el nombre "${clean}".`);
+  }
+
+  const oldName = db.tags[idx].name;
+  const updated: ComponentTag = {
+    ...db.tags[idx],
+    name: clean,
+  };
+  db.tags[idx] = updated;
+
+  if (oldName !== clean) {
+    const now = new Date().toISOString();
+    db.components = db.components.map((c) =>
+      c.tag === oldName ? { ...c, tag: clean, updated_at: now } : c
+    );
+  }
+
+  writeDb(db);
+  return updated;
+}
+
+export function demoDeleteTag(id: string): void {
+  const db = readDb();
+  const idx = db.tags.findIndex((t) => t.id === id);
+  if (idx === -1) throw new Error("La etiqueta no existe.");
+  const target = db.tags[idx];
+  const now = new Date().toISOString();
+  db.components = db.components.map((c) =>
+    c.tag === target.name ? { ...c, tag: "", updated_at: now } : c
+  );
+  db.tags.splice(idx, 1);
+  writeDb(db);
+}
+
 export function demoCreateComponent(payload: ComponentPayload, actorName: string): ComponentItem {
   const db = readDb();
   const name = payload.name.trim();
@@ -437,9 +554,14 @@ export function demoCreateComponent(payload: ComponentPayload, actorName: string
   ensureLocationInDb(db, location, actorName);
 
   const now = new Date().toISOString();
+  const tag = (payload.tag ?? "").trim();
+  if (tag) {
+    ensureTagInDb(db, tag, actorName);
+  }
   const newComp: ComponentItem = {
     id: createId(),
     name,
+    tag,
     quantity: payload.quantity,
     low_stock_threshold: Math.max(0, payload.low_stock_threshold),
     details: payload.details.trim(),
@@ -456,7 +578,7 @@ export function demoCreateComponent(payload: ComponentPayload, actorName: string
     movement_type: "create",
     quantity_delta: newComp.quantity,
     quantity_after: newComp.quantity,
-    description: `Alta de componente en ${newComp.location} (${newComp.quantity} uds.)`,
+    description: `Alta de componente en ${newComp.location} (${newComp.quantity} uds.)${tag ? ` [${tag}]` : ""}`,
     actor_name: actorName || "Equipo de oficina",
     created_at: now,
   });
@@ -485,9 +607,14 @@ export function demoUpdateComponent(
 
   const now = new Date().toISOString();
   const delta = payload.quantity - old.quantity;
+  const tag = (payload.tag ?? "").trim();
+  if (tag) {
+    ensureTagInDb(db, tag, actorName);
+  }
   const updated: ComponentItem = {
     ...old,
     name,
+    tag,
     quantity: payload.quantity,
     low_stock_threshold: Math.max(0, payload.low_stock_threshold),
     details: payload.details.trim(),

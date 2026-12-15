@@ -1,10 +1,12 @@
 "use client";
 
-import { Plus, X } from "lucide-react";
+import { Plus, Tag, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { getTagBadgeClasses } from "@/lib/formatters";
 import type {
   ComponentItem,
   ComponentPayload,
+  ComponentTag,
   StorageLocation,
 } from "@/types/inventory";
 
@@ -12,18 +14,24 @@ interface ComponentModalProps {
   isOpen: boolean;
   editingComponent: ComponentItem | null;
   locations: StorageLocation[];
+  tags: ComponentTag[];
   onClose: () => void;
   onSave: (payload: ComponentPayload, editingId?: string) => Promise<void>;
+  onManageTags?: () => void;
 }
 
 export function ComponentModal({
   isOpen,
   editingComponent,
   locations,
+  tags,
   onClose,
   onSave,
+  onManageTags,
 }: ComponentModalProps) {
   const [name, setName] = useState("");
+  const [tag, setTag] = useState("");
+  const [creatingNewTag, setCreatingNewTag] = useState(false);
   const [quantity, setQuantity] = useState("1");
   const [lowStockThreshold, setLowStockThreshold] = useState("5");
   const [location, setLocation] = useState("");
@@ -39,6 +47,11 @@ export function ComponentModal({
     setReason("");
     if (editingComponent) {
       setName(editingComponent.name);
+      const existingTag = editingComponent.tag ?? "";
+      setTag(existingTag);
+      const tagExists =
+        existingTag === "" || tags.some((t) => t.name === existingTag);
+      setCreatingNewTag(!tagExists || tags.length === 0);
       setQuantity(String(editingComponent.quantity));
       setLowStockThreshold(String(editingComponent.low_stock_threshold));
       setLocation(editingComponent.location);
@@ -47,13 +60,15 @@ export function ComponentModal({
       setDetails(editingComponent.details);
     } else {
       setName("");
+      setTag("");
+      setCreatingNewTag(tags.length === 0);
       setQuantity("1");
       setLowStockThreshold("5");
       setLocation(locations[0]?.name ?? "");
       setCreatingNewLocation(locations.length === 0);
       setDetails("");
     }
-  }, [isOpen, editingComponent, locations]);
+  }, [isOpen, editingComponent, locations, tags]);
 
   if (!isOpen) return null;
 
@@ -90,6 +105,7 @@ export function ComponentModal({
       await onSave(
         {
           name: name.trim(),
+          tag: tag.trim(),
           quantity: parsedQty,
           low_stock_threshold: parsedThreshold,
           location: location.trim(),
@@ -152,6 +168,87 @@ export function ComponentModal({
               placeholder="Ej. Arduino Uno R3, ESP32, Sensor DHT11, Resistencia 220Ω"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             />
+          </div>
+
+          <div>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <Tag className="h-3.5 w-3.5 text-indigo-600" />
+                Etiqueta (opcional)
+              </label>
+              <div className="flex items-center gap-3">
+                {tags.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatingNewTag((prev) => {
+                        const next = !prev;
+                        if (next) {
+                          setTag("");
+                        } else if (
+                          tag &&
+                          !tags.some((t) => t.name === tag)
+                        ) {
+                          setTag("");
+                        }
+                        return next;
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline"
+                  >
+                    <Plus className="h-3 w-3" />
+                    {creatingNewTag
+                      ? "Elegir de la lista"
+                      : "Nueva etiqueta"}
+                  </button>
+                ) : null}
+                {onManageTags ? (
+                  <button
+                    type="button"
+                    onClick={onManageTags}
+                    className="text-[11px] font-medium text-slate-500 hover:text-indigo-600 hover:underline"
+                  >
+                    Gestionar lista
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            {creatingNewTag || tags.length === 0 ? (
+              <input
+                type="text"
+                maxLength={40}
+                value={tag}
+                onChange={(e) => setTag(e.target.value)}
+                placeholder="Ej. Sensor, Microcontrolador, Herramienta (se guardará en la lista)"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              />
+            ) : (
+              <select
+                value={tag}
+                onChange={(e) => setTag(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              >
+                <option value="">Sin etiqueta</option>
+                {tags.map((item) => (
+                  <option key={item.id} value={item.name}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {tag.trim() ? (
+              <div className="mt-1.5 flex items-center gap-2 text-[11px] text-slate-500">
+                <span>Etiqueta seleccionada:</span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${getTagBadgeClasses(tag.trim())}`}
+                >
+                  <Tag className="h-2.5 w-2.5" />
+                  {tag.trim()}
+                </span>
+              </div>
+            ) : null}
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

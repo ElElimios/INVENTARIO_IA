@@ -81,6 +81,7 @@ export function ExcelImportModal({
       } else {
         const unchanged =
           existing.name === row.payload.name &&
+          existing.tag === row.payload.tag &&
           existing.quantity === row.payload.quantity &&
           existing.low_stock_threshold === row.payload.low_stock_threshold &&
           existing.location === row.payload.location &&
@@ -344,6 +345,7 @@ export function ExcelImportModal({
                           <th className="px-3 py-2">Fila</th>
                           <th className="px-3 py-2">Acción</th>
                           <th className="px-3 py-2">Nombre</th>
+                          <th className="px-3 py-2">Etiqueta</th>
                           <th className="px-3 py-2 text-center">Cantidad</th>
                           <th className="px-3 py-2 text-center">Stock_Minimo</th>
                           <th className="px-3 py-2">Ubicacion</th>
@@ -358,6 +360,7 @@ export function ExcelImportModal({
                           const isUnchanged =
                             existing &&
                             existing.name === payload.name &&
+                            existing.tag === payload.tag &&
                             existing.quantity === payload.quantity &&
                             existing.low_stock_threshold ===
                               payload.low_stock_threshold &&
@@ -393,6 +396,9 @@ export function ExcelImportModal({
                               </td>
                               <td className="px-3 py-2 font-semibold text-slate-900">
                                 {payload.name}
+                              </td>
+                              <td className="px-3 py-2 text-slate-600">
+                                {payload.tag || "—"}
                               </td>
                               <td className="px-3 py-2 text-center font-mono">
                                 {payload.quantity}

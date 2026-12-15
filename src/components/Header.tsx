@@ -9,6 +9,7 @@ import {
   Plus,
   RefreshCw,
   Shield,
+  Tag,
   Upload,
   UserCheck,
   Wifi,
@@ -23,6 +24,7 @@ interface HeaderProps {
   onOpenUsersAdmin?: () => void;
   onLogout: () => void;
   onOpenLocations: () => void;
+  onOpenTags: () => void;
   onExportExcel: () => void;
   onImportExcel: () => void;
   onOpenNewComponent: () => void;
@@ -37,6 +39,7 @@ export function Header({
   onOpenUsersAdmin,
   onLogout,
   onOpenLocations,
+  onOpenTags,
   onExportExcel,
   onImportExcel,
   onOpenNewComponent,
@@ -156,6 +159,16 @@ export function Header({
           >
             <MapPin className="h-3.5 w-3.5 text-indigo-600" />
             Gabinetes
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenTags}
+            title="Añadir, renombrar o eliminar etiquetas de componentes"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
+          >
+            <Tag className="h-3.5 w-3.5 text-indigo-600" />
+            Etiquetas
           </button>
 
           <button

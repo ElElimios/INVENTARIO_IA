@@ -5,17 +5,21 @@ import {
   demoCreateMultiLoan,
   demoDeleteComponent,
   demoDeleteLocation,
+  demoDeleteTag,
   demoFetchAll,
   demoRenameLocation,
+  demoRenameTag,
   demoReturnLoan,
   demoReturnLoanIds,
   demoUpdateComponent,
   demoUpsertLocation,
+  demoUpsertTag,
 } from "@/lib/demo-store";
 import { getSupabaseClient } from "@/lib/supabase";
 import type {
   ComponentItem,
   ComponentPayload,
+  ComponentTag,
   InventoryMovement,
   LoanPayload,
   LoanRecord,
@@ -25,6 +29,7 @@ import type {
 
 export interface InventorySnapshot {
   locations: StorageLocation[];
+  tags: ComponentTag[];
   components: ComponentItem[];
   loans: LoanRecord[];
   movements: InventoryMovement[];
@@ -45,8 +50,9 @@ export async function fetchInventorySnapshot(): Promise<InventorySnapshot> {
     return demoFetchAll();
   }
 
-  const [locRes, compRes, loansRes, movRes] = await Promise.all([
+  const [locRes, tagRes, compRes, loansRes, movRes] = await Promise.all([
     supabase.from("storage_locations").select("*").order("name", { ascending: true }),
+    supabase.from("component_tags").select("*").order("name", { ascending: true }),
     supabase.from("components").select("*").order("name", { ascending: true }),
     supabase
       .from("loans")
@@ -64,7 +70,10 @@ export async function fetchInventorySnapshot(): Promise<InventorySnapshot> {
   if (loansRes.error) throw normalizeError(loansRes.error, "No se pudo cargar el historial de préstamos.");
   if (movRes.error) throw normalizeError(movRes.error, "No se pudo cargar la bitácora de movimientos.");
 
-  const components = (compRes.data ?? []) as ComponentItem[];
+  const components = ((compRes.data ?? []) as ComponentItem[]).map((c) => ({
+    ...c,
+    tag: typeof c.tag === "string" ? c.tag : "",
+  }));
   let locations: StorageLocation[] = [];
 
   if (!locRes.error) {
@@ -83,8 +92,24 @@ export async function fetchInventorySnapshot(): Promise<InventorySnapshot> {
     }));
   }
 
+  let tags: ComponentTag[] = [];
+  if (!tagRes.error) {
+    tags = (tagRes.data ?? []) as ComponentTag[];
+  } else {
+    const uniqueTagNames = Array.from(
+      new Set(components.map((c) => c.tag.trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b, "es"));
+    tags = uniqueTagNames.map((name) => ({
+      id: `virtual-tag-${name}`,
+      name,
+      created_by: "Sistema",
+      created_at: new Date().toISOString(),
+    }));
+  }
+
   return {
     locations,
+    tags,
     components,
     loans: (loansRes.data ?? []) as LoanRecord[],
     movements: (movRes.data ?? []) as InventoryMovement[],
@@ -158,6 +183,56 @@ export async function deleteStorageLocation(location: StorageLocation): Promise<
   if (error) throw normalizeError(error, "No se pudo eliminar la ubicación.");
 }
 
+export async function upsertComponentTag(
+  name: string,
+  actorName: string
+): Promise<ComponentTag> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return demoUpsertTag(name, actorName);
+  }
+
+  const { data, error } = await supabase.rpc("upsert_component_tag", {
+    p_name: name,
+    p_actor_name: actorName,
+  });
+
+  if (error) throw normalizeError(error, "No se pudo guardar la etiqueta.");
+  return data as ComponentTag;
+}
+
+export async function renameComponentTag(
+  id: string,
+  newName: string
+): Promise<ComponentTag> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return demoRenameTag(id, newName);
+  }
+
+  const { data, error } = await supabase.rpc("rename_component_tag", {
+    p_id: id,
+    p_new_name: newName,
+  });
+
+  if (error) throw normalizeError(error, "No se pudo actualizar la etiqueta.");
+  return data as ComponentTag;
+}
+
+export async function deleteComponentTag(tag: ComponentTag): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    demoDeleteTag(tag.id);
+    return;
+  }
+
+  const { error } = await supabase.rpc("delete_component_tag", {
+    p_id: tag.id,
+  });
+
+  if (error) throw normalizeError(error, "No se pudo eliminar la etiqueta.");
+}
+
 export async function createComponent(
   payload: ComponentPayload,
   actorName: string
@@ -174,10 +249,12 @@ export async function createComponent(
     p_details: payload.details,
     p_location: payload.location,
     p_actor_name: actorName,
+    p_tag: (payload.tag ?? "").trim(),
   });
 
   if (error) throw normalizeError(error, "No se pudo crear el componente.");
-  return data as ComponentItem;
+  const created = data as ComponentItem;
+  return { ...created, tag: typeof created.tag === "string" ? created.tag : "" };
 }
 
 export async function updateComponent(
@@ -199,10 +276,12 @@ export async function updateComponent(
     p_location: payload.location,
     p_reason: payload.reason ?? "",
     p_actor_name: actorName,
+    p_tag: (payload.tag ?? "").trim(),
   });
 
   if (error) throw normalizeError(error, "No se pudo actualizar el componente.");
-  return data as ComponentItem;
+  const updated = data as ComponentItem;
+  return { ...updated, tag: typeof updated.tag === "string" ? updated.tag : "" };
 }
 
 export async function adjustComponentStock(

@@ -6,6 +6,38 @@ export function getStockStatus(component: Pick<ComponentItem, "quantity" | "low_
   return "available";
 }
 
+const TAG_BADGE_PALETTE = [
+  "border-indigo-200 bg-indigo-50 text-indigo-700",
+  "border-emerald-200 bg-emerald-50 text-emerald-700",
+  "border-amber-200 bg-amber-50 text-amber-700",
+  "border-sky-200 bg-sky-50 text-sky-700",
+  "border-violet-200 bg-violet-50 text-violet-700",
+  "border-rose-200 bg-rose-50 text-rose-700",
+  "border-teal-200 bg-teal-50 text-teal-700",
+  "border-orange-200 bg-orange-50 text-orange-700",
+] as const;
+
+export function getTagBadgeClasses(tag: string): string {
+  const normalized = tag.trim().toLowerCase();
+  if (!normalized) return "border-slate-200 bg-slate-100 text-slate-600";
+  let hash = 0;
+  for (let i = 0; i < normalized.length; i++) {
+    hash = (hash * 31 + normalized.charCodeAt(i)) >>> 0;
+  }
+  return TAG_BADGE_PALETTE[hash % TAG_BADGE_PALETTE.length];
+}
+
+export function getUniqueTags(
+  components: Pick<ComponentItem, "tag">[]
+): string[] {
+  const set = new Set<string>();
+  for (const comp of components) {
+    const clean = (comp.tag ?? "").trim();
+    if (clean) set.add(clean);
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
+}
+
 export function toLocalDateTimeInputValue(dateInput?: string | Date | null): string {
   const date = dateInput ? new Date(dateInput) : new Date();
   if (Number.isNaN(date.getTime())) {

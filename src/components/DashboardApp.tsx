@@ -25,6 +25,7 @@ import { LoanModal } from "@/components/LoanModal";
 import { LocationsModal } from "@/components/LocationsModal";
 import { ReturnConfirmModal } from "@/components/ReturnConfirmModal";
 import { StatsOverview } from "@/components/StatsOverview";
+import { TagsModal } from "@/components/TagsModal";
 import { ToastContainer } from "@/components/ToastContainer";
 import { UsersAdminModal } from "@/components/UsersAdminModal";
 import { useRealtimeInventory } from "@/hooks/useRealtimeInventory";
@@ -52,10 +53,12 @@ export function DashboardApp({ currentUser }: DashboardAppProps) {
   const [availabilityFilter, setAvailabilityFilter] =
     useState<AvailabilityFilter>("all");
   const [locationFilter, setLocationFilter] = useState("all");
+  const [tagFilter, setTagFilter] = useState("all");
   const [showDemoBanner, setShowDemoBanner] = useState(true);
 
   // Modales
   const [locationsModalOpen, setLocationsModalOpen] = useState(false);
+  const [tagsModalOpen, setTagsModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [usersModalOpen, setUsersModalOpen] = useState(false);
   const [componentModalOpen, setComponentModalOpen] = useState(false);
@@ -69,6 +72,7 @@ export function DashboardApp({ currentUser }: DashboardAppProps) {
 
   const {
     locations,
+    tags,
     components,
     loans,
     movements,
@@ -85,6 +89,9 @@ export function DashboardApp({ currentUser }: DashboardAppProps) {
     handleUpsertLocation,
     handleRenameLocation,
     handleDeleteLocation,
+    handleUpsertTag,
+    handleRenameTag,
+    handleDeleteTag,
     handleCreateComponent,
     handleUpdateComponent,
     handleImportComponents,
@@ -152,6 +159,7 @@ export function DashboardApp({ currentUser }: DashboardAppProps) {
         }
         onLogout={() => void handleLogout()}
         onOpenLocations={() => setLocationsModalOpen(true)}
+        onOpenTags={() => setTagsModalOpen(true)}
         onExportExcel={handleExportExcel}
         onImportExcel={() => setImportModalOpen(true)}
         onOpenNewComponent={handleOpenNewComponent}
@@ -301,6 +309,7 @@ export function DashboardApp({ currentUser }: DashboardAppProps) {
           <InventoryTable
             components={components}
             locations={locations}
+            tags={tags}
             loans={loans}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
@@ -308,6 +317,8 @@ export function DashboardApp({ currentUser }: DashboardAppProps) {
             onAvailabilityChange={setAvailabilityFilter}
             locationFilter={locationFilter}
             onLocationChange={setLocationFilter}
+            tagFilter={tagFilter}
+            onTagChange={setTagFilter}
             onQuickAdjust={async (comp, delta) => {
               await handleAdjustStock(
                 comp.id,
@@ -351,6 +362,20 @@ export function DashboardApp({ currentUser }: DashboardAppProps) {
         onDeleteLocation={handleDeleteLocation}
       />
 
+      <TagsModal
+        isOpen={tagsModalOpen}
+        tags={tags}
+        components={components}
+        onClose={() => setTagsModalOpen(false)}
+        onAddTag={async (name) => {
+          await handleUpsertTag(name);
+        }}
+        onRenameTag={async (id, newName) => {
+          await handleRenameTag(id, newName);
+        }}
+        onDeleteTag={handleDeleteTag}
+      />
+
       <ExcelImportModal
         isOpen={importModalOpen}
         existingComponents={components}
@@ -371,8 +396,10 @@ export function DashboardApp({ currentUser }: DashboardAppProps) {
         isOpen={componentModalOpen}
         editingComponent={editingComponent}
         locations={locations}
+        tags={tags}
         onClose={() => setComponentModalOpen(false)}
         onSave={handleSaveComponent}
+        onManageTags={() => setTagsModalOpen(true)}
       />
 
       <LoanModal
